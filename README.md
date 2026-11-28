@@ -54,3 +54,9 @@ Acciones por tienda + clave en `rz.devAcciones` y `_datos/devol_acciones.json`: 
 usa Entregas a CEDI (Sugerido envío) con `devDiasObj` días objetivo; «Ajuste FCST» mete la
 combinación en Ajuste FCST con base = venta menos lo devuelto. Reporte en Excel (también en
 Devoluciones/Reportes) y para imprimir. Parámetros: devMeta, devDiasObj.
+
+## Historia desde las DB anuales (V.13)
+Carga de datos → «Importar historia (DB)»: lee las pestañas VT SEMANAL y DEV SEMANAL de
+DB_AAAA.xlsx (una fila por tienda + item, una columna por semana Walmart; se pueden elegir varios
+años a la vez) y las guarda compactas en `_datos/historia_dev.json`. Devoluciones usa esa historia
+para las semanas que no tienen Venta Semanal y Devoluciones de Retail Link (esas mandan).

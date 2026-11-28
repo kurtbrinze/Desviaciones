@@ -258,7 +258,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <script>/*__CORE__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.12';
+const VERSION = 'V.13';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -466,7 +466,9 @@ async function actualizar(force) {
     const fcstSnaps = (await load('fcst', 6)).map(x => x[1]);
     const dss = ((await load('dss', 1))[0] || [])[1] || null;
     const instock = ((await load('instock', 1))[0] || [])[1] || null;
-    S.data = { params: S.params, masters, venta, dev, fr, fcstSnaps, dss, instock };
+    const hist = await readJSON(datos, 'historia_dev.json');
+    S.data = { params: S.params, masters, venta, dev, fr, fcstSnaps, dss, instock, hist };
+    S.status.hist = hist && hist.weeks ? Object.keys(hist.weeks).map(Number).sort((a, b) => a - b) : [];
     S.status.venta = Object.keys(venta).map(Number).sort(); S.status.dev = Object.keys(dev).map(Number).sort(); S.status.fr = Object.keys(fr).map(Number).sort();
     S.status.fcst = fcstSnaps.map(s => s.requested); S.status.dss = dss && dss.requested; S.status.instock = instock && (instock.desde + ' a ' + instock.hasta);
     S.status.proc = proc;
@@ -866,31 +868,83 @@ function vFcst() {
    (bajar envío en Entregas a CEDI, ajuste de FCST aquí) en localStorage 'rz.devAcciones' y en
    _datos/devol_acciones.json. Reporte en Excel y para imprimir. */
 function preciosWM() { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (e) { return null; } }
-const DV_FMT = n => { const t = String(n || '').toUpperCase(); return /^DF\b/.test(t) ? 'Despensa Familiar' : /^MD\b|^MAXI/.test(t) ? 'Maxi Despensa' : /^PAIZ|^SUPERTIENDA/.test(t) ? 'Paiz' : /^WM\b|^WALMART/.test(t) ? 'Walmart' : /^DESPENSA/.test(t) ? 'Despensa Familiar' : 'Otro'; };
+const DV_FMT = n => { const t = String(n || '').toUpperCase(); return /^DF\b/.test(t) ? 'Despensa' : /^MD\b|^MAXI/.test(t) ? 'Maxi' : /^PAIZ|^SUPERTIENDA/.test(t) ? 'Paiz' : /^WM\b|^WALMART/.test(t) ? 'Walmart' : /^DESPENSA/.test(t) ? 'Despensa' : 'Otro'; };
 function dvMeta() { return ((S.params.general.devMeta != null ? S.params.general.devMeta : 3.5) || 3.5) / 100; }
 function dvAcc() { try { return JSON.parse(localStorage.getItem('rz.devAcciones') || '{}') || {}; } catch (e) { return {}; } }
 async function dvAccGuardar(a) {
   try { localStorage.setItem('rz.devAcciones', JSON.stringify(a)); } catch (e) { }
   if (S.dir) { try { const datos = await sub(S.dir, '_datos', true); await writeJSON(datos, 'devol_acciones.json', a); } catch (e) { } }
 }
+/* Historia de venta y devoluciones desde las DB anuales (DB_AAAA.xlsx, pestañas VT SEMANAL y
+   DEV SEMANAL: una fila por tienda + item, una columna por semana Walmart). Se guarda compacta en
+   _datos/historia_dev.json y completa las semanas que no tienen Venta Semanal / Devoluciones de
+   Retail Link (esas mandan cuando están las dos). */
+async function importarHistoria(files) {
+  const str = v => v == null ? '' : String(v).trim();
+  const colIndex = hdr => { const m = {}; (hdr || []).forEach((c, i) => { const k = str(c); if (k && m[k] === undefined) m[k] = i; }); return m; };
+  if (!S.dir) return toast('Conecta la carpeta del proyecto primero.');
+  const datos = await sub(S.dir, '_datos', true);
+  const hist = (await readJSON(datos, 'historia_dev.json')) || { v: 1, weeks: {}, items: {}, tiendas: {}, archivos: [] };
+  let semanas = 0;
+  for (const f of files) {
+    busy(true, 'Leyendo ' + f.name + '… (puede tardar)');
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', dense: true, sheets: ['VT SEMANAL', 'DEV SEMANAL'] });
+    const parte = { 'VT SEMANAL': 'pos', 'DEV SEMANAL': 'dev' };
+    for (const [hoja, campo] of Object.entries(parte)) {
+      const ws = wb.Sheets[hoja]; if (!ws) { log('⚠ ' + f.name + ': no tiene la pestaña ' + hoja); continue; }
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+      const h = rows.findIndex(r => r && r.includes('STR NBR') && r.includes('ITEM NBR'));
+      if (h < 0) { log('⚠ ' + f.name + ' · ' + hoja + ': no encuentro STR NBR / ITEM NBR'); continue; }
+      const c = colIndex(rows[h]); const wcols = rows[h].map((v, j) => [String(v || '').trim(), j]).filter(([v]) => /^\d{6}$/.test(v));
+      const porSem = {};
+      for (const r of rows.slice(h + 1)) {
+        const st = +r[c['STR NBR']], it = +r[c['ITEM NBR']]; if (!st || !it) continue;
+        if (!hist.items[it]) hist.items[it] = { clave: str(r[c['CLAVE']]).toUpperCase(), canal: /cedi|cross/i.test(str(r[c['CANAL']])) || +r[c['TYPE']] === 33 ? 'CEDI' : 'Directo' };
+        if (!hist.tiendas[st]) hist.tiendas[st] = { name: str(r[c['STR NAME']]), formato: str(r[c['FORMATO']]) };
+        for (const [L, j] of wcols) { const v = +r[j]; if (v && isFinite(v)) (porSem[L] || (porSem[L] = [])).push([st, it, v]); }
+      }
+      for (const [L, lista] of Object.entries(porSem)) { const w = hist.weeks[L] || (hist.weeks[L] = {}); w[campo] = lista; }
+    }
+    hist.archivos = [...new Set((hist.archivos || []).concat(f.name))];
+  }
+  for (const L of Object.keys(hist.weeks)) if (!(hist.weeks[L].pos || []).length && !(hist.weeks[L].dev || []).length) delete hist.weeks[L];
+  semanas = Object.keys(hist.weeks).length;
+  hist.actualizado = new Date().toISOString();
+  await writeJSON(datos, 'historia_dev.json', hist);
+  busy(false);
+  const ws = Object.keys(hist.weeks).map(Number).sort((a, b) => a - b);
+  toast('Historia cargada: ' + semanas + ' semanas (' + ws[0] + ' a ' + ws[ws.length - 1] + ')', 6000);
+  if (S.data) { S.data.hist = hist; S.status.hist = ws; DVC = null; }
+  render();
+}
 let DVC = null;
 function devolDatos() {
   const D = S.data; if (!D || !D.dev || !D.venta) return null;
-  const firma = Object.keys(D.dev).join(',') + '|' + Object.keys(D.venta).join(',') + '|' + Object.keys(D.masters.items).length + '|' + (localStorage.getItem('rz.preciosWM') || '').length;
+  const H = D.hist && D.hist.weeks ? D.hist : null;
+  const firma = Object.keys(D.dev).join(',') + '|' + Object.keys(D.venta).join(',') + '|' + Object.keys(D.masters.items).length + '|' + (localStorage.getItem('rz.preciosWM') || '').length + '|' + (H ? H.actualizado + Object.keys(H.weeks).length : '');
   if (DVC && DVC.firma === firma && DVC.D === D) return DVC.R;
   const byItem = {};
   for (const k in D.masters.items) { const it = D.masters.items[k]; if (it.itemD) byItem[it.itemD] = { clave: k, canal: 'Directo' }; if (it.itemC) byItem[it.itemC] = { clave: k, canal: 'CEDI' }; }
-  const weeks = Object.keys(D.dev).map(Number).filter(L => D.venta[L]).sort((a, b) => a - b);
+  const rl = Object.keys(D.dev).map(Number).filter(L => D.venta[L]);
+  const hw = H ? Object.keys(H.weeks).map(Number).filter(L => !rl.includes(L)) : [];
+  const weeks = rl.concat(hw).sort((a, b) => a - b);
   if (!weeks.length) return null;
   const recs = {}, tiendas = {}, sinClave = new Set();
-  const stM = D.masters.stores || {};
+  const stM = Object.assign({}, D.masters.stores || {});
+  if (H) for (const [s2, t] of Object.entries(H.tiendas || {})) if (!stM[s2] || !stM[s2].formato) stM[s2] = Object.assign({}, stM[s2] || {}, { nombre: (stM[s2] && stM[s2].nombre) || t.name, formato: t.formato });
   const rec = (s, b, name) => {
     const k = s + '|' + b.clave + '|' + b.canal;
     if (!tiendas[s]) { const m = stM[s] || {}; tiendas[s] = { s, name: name || m.nombre || '', formato: m.formato || DV_FMT(name || m.nombre) }; }
-    else if (name && !tiendas[s].name) { tiendas[s].name = name; if (tiendas[s].formato === 'Otro') tiendas[s].formato = DV_FMT(name); }
+    else if (name && name.length > (tiendas[s].name || '').length) { tiendas[s].name = name; if (tiendas[s].formato === 'Otro') tiendas[s].formato = DV_FMT(name); }
     return recs[k] || (recs[k] = { s, clave: b.clave, canal: b.canal, w: {} });
   };
-  for (const L of weeks) {
+  for (const L of hw) {
+    const w = H.weeks[L];
+    const bOf = i => { const b = byItem[i]; if (b) return b; const x = H.items[i]; return x && x.clave ? x : null; };
+    for (const [st, i, v] of w.pos || []) { const b = bOf(i); if (!b) { sinClave.add(i); continue; } const x = rec(st, b, (H.tiendas[st] || {}).name); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.pos += v; }
+    for (const [st, i, v] of w.dev || []) { const b = bOf(i); if (!b) { sinClave.add(i); continue; } const x = rec(st, b, (H.tiendas[st] || {}).name); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.dev += v; }
+  }
+  for (const L of rl) {
     for (const r of D.venta[L].rows) { const b = byItem[r.i]; if (!b) { sinClave.add(r.i); continue; } const x = rec(r.s, b, r.name); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.pos += r.pos; y.oh += r.oh || 0; }
     for (const r of D.dev[L].rows) { const b = byItem[r.i]; if (!b) { sinClave.add(r.i); continue; } const x = rec(r.s, b, ''); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.dev += r.dev; }
   }
@@ -999,7 +1053,7 @@ function spark(vals) {
 }
 function vDevol() {
   const R = devolDatos();
-  if (!R) return `<div><div class="eyebrow">Venta Semanal y Devoluciones de Retail Link</div><h1>Devoluciones</h1></div><div class="card pad">Todavía no hay una semana con Venta Semanal y Devoluciones juntas. Súbelas en <b>Documentos</b> del Centro (o ponlas en las carpetas Venta Semanal y Devoluciones) y toca Actualizar.</div>`;
+  if (!R) return `<div><div class="eyebrow">Venta Semanal y Devoluciones de Retail Link</div><h1>Devoluciones</h1></div><div class="card pad">Todavía no hay una semana con Venta Semanal y Devoluciones juntas. Súbelas en <b>Documentos</b> del Centro (o ponlas en las carpetas Venta Semanal y Devoluciones) y toca Actualizar, o importa la historia de tus DB anuales en <a data-view="carga">Carga de datos</a>.</div>`;
   if (S.dv.tienda && R.tiendas[S.dv.tienda]) return vDevolTienda(R);
   if (S.dv.fclave && R.claves.includes(S.dv.fclave)) return vDevolClave(R);
   const C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
@@ -1242,7 +1296,7 @@ function vCarga() {
   <div class="between"><div><div class="eyebrow">Sábado: Venta, Devoluciones, Instock · Martes: Fill Rate · Miércoles: FCST</div><h1>Carga de datos</h1></div>
   <div class="chips">${S.dir ? `<span class="chip">${esc(S.dir.name)}</span>` : ''}${S.frDir ? `<span class="chip">${esc(S.frDir.name)}</span>` : ''}
   <button class="btn sec" data-act="connect">Carpeta del proyecto</button><button class="btn sec" data-act="connectFr">Carpeta Fill Rate</button>
-  ${S.dir ? '<button class="btn" data-act="refresh">Actualizar</button><button class="btn ghost" data-act="reprocess">Reprocesar todo</button>' : ''}</div></div>
+  ${S.dir ? '<button class="btn" data-act="refresh">Actualizar</button><button class="btn ghost" data-act="reprocess">Reprocesar todo</button><button class="btn ghost" data-act="histImportar" title="Pestañas VT SEMANAL y DEV SEMANAL de DB_AAAA.xlsx">Importar historia (DB)</button>' : ''}</div></div>
   ${S.A ? `<div class="kpis">
    ${card('Venta semanal', st.venta && st.venta.length, st.venta && st.venta.length ? 'Semanas ' + st.venta.slice(-4).join(', ') : '—', (st.venta || []).length + ' semana(s) en historia · se necesitan 4 para el promedio completo')}
    ${card('Devoluciones', st.dev && st.dev.length, st.dev && st.dev.length ? 'Semanas ' + st.dev.slice(-4).join(', ') : '—', (st.dev || []).length + ' semana(s) guardadas')}
@@ -1250,6 +1304,7 @@ function vCarga() {
    ${card('RTL / DSS (inventario)', !!st.dss, st.dss ? new Date(st.dss).toLocaleString('es-GT') : '—', 'Se usa el más reciente')}
    ${card('Instock 35 días', !!st.instock, st.instock || '—', 'Respaldo mientras se junta la historia')}
    ${card('Fill Rate', st.fr && st.fr.length, st.fr && st.fr.length ? 'Semanas ' + st.fr.join(', ') : '—', 'Últimas 6 semanas desde la carpeta Por Combinacion')}
+   ${card('Historia venta y devoluciones (DB)', st.hist && st.hist.length, st.hist && st.hist.length ? st.hist[0] + ' a ' + st.hist[st.hist.length - 1] : '—', (st.hist || []).length + ' semana(s) · <a data-act="histImportar" style="cursor:pointer;text-decoration:underline">Importar DB_AAAA.xlsx</a>')}
    ${card('Frecuencias', !!st.freq, st.freq ? esc(st.freq.name) : '—', st.freq ? 'Modificado ' + new Date(st.freq.date).toLocaleDateString('es-GT') : '')}
   </div>` : ''}
   <section class="card"><div class="pad"><h2>Bitácora de la última actualización</h2></div><pre class="log">${esc(S.log.join('\n') || 'Sin actividad.')}</pre></section>
@@ -1351,6 +1406,7 @@ document.addEventListener('click', async e => {
   const a = e.target.closest('[data-act]'); if (!a || a.tagName === 'SELECT' || a.tagName === 'INPUT') return;
   const act = a.dataset.act;
   if (act === 'connect') return connectProject();
+  if (act === 'histImportar') { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xlsm'; inp.multiple = true; inp.onchange = async () => { if (inp.files.length) { try { await importarHistoria([...inp.files]); } catch (er) { busy(false); toast('No se pudo importar: ' + er.message, 6000); } } }; inp.click(); return; }
   if (act === 'connectFr') return connectFr();
   if (act === 'reopen') return reopen();
   if (act === 'refresh') return actualizar(false);
