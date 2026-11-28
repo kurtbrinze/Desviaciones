@@ -223,6 +223,15 @@ table,td,th{font-variant-numeric:tabular-nums}
 #nav{border-right:1px solid var(--rz-card-borde)}
 }
 </style>
+<style id="dv-estilos">
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
+.ins{margin:8px 0 0;padding-left:18px;line-height:1.7}.ins li.mal::marker{color:var(--rz-crit,#F87171)}.ins li.bien::marker{color:var(--rz-ok,#4ADE80)}.ins a{cursor:pointer;text-decoration:underline}
+table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}table.heat td{padding:5px 6px}table.heat a{cursor:pointer}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
+.seg{display:inline-flex;border:1px solid var(--rz-elev-borde,#323741);border-radius:8px;overflow:hidden}.seg button{all:unset;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--rz-tx2,#9CA3AF)}.seg button.on{background:var(--rz-act,#262A32);color:var(--rz-tx,#F3F4F6);font-weight:600}
+.btn.sm{padding:4px 9px;font-size:12px}.btn.ghost.on{border-color:var(--rz-warn,#FBBF24);color:var(--rz-warn,#FBBF24)}
+[data-dvtienda],[data-dvclave]{cursor:pointer}
+</style>
 </head>
 <body>
 <div id="app">
@@ -249,7 +258,7 @@ table,td,th{font-variant-numeric:tabular-nums}
 <script>/*__CORE__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.11';
+const VERSION = 'V.12';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -264,7 +273,7 @@ const S = {
   dir: null, frDir: null, params: Core.defaultParams(), data: null, A: null, view: 'resumen',
   filt: { canal: '', vendedor: '', formato: '', clave: '', estado: '', motivo: '', q: '', mant: false }, page: 1, sortKey: '',
   detKey: null, ocEdits: {}, ocExtra: [], fcEdits: {}, ocTab: '37', ocCediDate: '', paramTab: 'general', fcMot: null, trackOpen: null,
-  log: [], status: {}, solicitudes: [], track: [], cmpFreq: [], frSum: null, frWeek: null, chart: null, devWeek: null, devClave: ''
+  log: [], status: {}, solicitudes: [], track: [], cmpFreq: [], frSum: null, frWeek: null, chart: null, charts: [], itemsFuente: '', dv: { sem: null, formato: '', canal: '', clave: '', tiendaQ: '', modo: 'q', tienda: null, fclave: null }
 };
 try { const d = JSON.parse(localStorage.getItem('ad_borrador') || '{}'); S.ocEdits = d.ocEdits || {}; S.ocExtra = d.ocExtra || []; S.fcEdits = d.fcEdits || {}; } catch (e) { }
 const saveDraft = () => { try { localStorage.setItem('ad_borrador', JSON.stringify({ ocEdits: S.ocEdits, ocExtra: S.ocExtra, fcEdits: S.fcEdits })); } catch (e) { } };
@@ -373,6 +382,8 @@ async function actualizar(force) {
   try {
     const datos = await sub(S.dir, '_datos', true);
     S.params = mergeParams(await readJSON(datos, 'parametros.json'));
+    try { const accF = await readJSON(datos, 'devol_acciones.json'); if (accF && !localStorage.getItem('rz.devAcciones')) localStorage.setItem('rz.devAcciones', JSON.stringify(accF)); } catch (e) { }
+    try { localStorage.setItem('ad_paramsDev', JSON.stringify({ devMeta: S.params.general.devMeta, devDiasObj: S.params.general.devDiasObj })); } catch (e) { }
     const ov = S.params.fyOverrides;
     let proc = force ? {} : (await readJSON(datos, 'procesados.json') || {});
     /* maestros */
@@ -507,7 +518,7 @@ function publicarResumen() {
         top: alertas.slice(0, 3).map(c => ({ estado: c.estado, tienda: c.s, nombre: c.name || '', clave: c.clave, riesgo: c.lostPost || c.lost7 || 0, motivo: c.motivo || '' })) },
       ocManuales: { combinaciones: rojos.length, unidades: rojos.reduce((a, c) => a + (c.lostPost || 0), 0) },
       ventaFcst: lw ? { semana: lw, venta: vt, fcst: ft || null } : null,
-      evento, devol: (() => { try { const R = devolDatos(); if (!R) return null; const L = R.weeks[R.weeks.length - 1], x = R.tot[L]; return { semana: L, venta: x.pos, dev: x.dev, pct: x.pos ? x.dev / x.pos : null }; } catch (e) { return null; } })() } };
+      evento, devol: (() => { try { const R = devolDatos(); if (!R) return null; const L = R.weeks[R.weeks.length - 1], x = dvSum(R, R.recs, [L]); return { semana: L, venta: x.pos, dev: x.dev, q: x.q || null, pct: x.pct, meta: dvMeta() }; } catch (e) { return null; } })() } };
     localStorage.setItem('cc.insight.desviaciones', JSON.stringify(msg));
     if (window.parent !== window) window.parent.postMessage({ tipo: 'cc:insight', id: 'desviaciones', insight: msg }, '*');
   } catch (e) { /* el resumen nunca debe romper la app */ }
@@ -515,6 +526,7 @@ function publicarResumen() {
 async function saveParams(reload) {
   if (!S.dir) { toast('Conecta la carpeta del proyecto para guardar.'); return; }
   const datos = await sub(S.dir, '_datos', true); await writeJSON(datos, 'parametros.json', S.params);
+  try { localStorage.setItem('ad_paramsDev', JSON.stringify({ devMeta: S.params.general.devMeta, devDiasObj: S.params.general.devDiasObj })); } catch (e) { }
   if (reload) await actualizar(false); else { analizar(); render(); }
   toast('Parámetros guardados');
 }
@@ -549,6 +561,7 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
   $('#ver').textContent = VERSION + (S.A ? ' · ' + wkTxt(S.A.week) : '');
   if (S.chart) { S.chart.destroy(); S.chart = null; }
+  if (S.charts && S.charts.length) { S.charts.forEach(c => { try { c.destroy(); } catch (e) { } }); S.charts = []; }
   const m = $('#main');
   if (!fsOK) { m.innerHTML = `<h1>Análisis Desviaciones</h1><div class="card pad">Este navegador no permite trabajar con carpetas. Abre la app en <b>Google Chrome</b> o <b>Microsoft Edge</b>.</div>`; return; }
   if (!S.A && S.view !== 'param' && S.view !== 'carga' && !(S.view === 'devol' && S.data)) { m.innerHTML = vInicio(); return; }
@@ -813,7 +826,10 @@ async function exportOC() {
 }
 /* ---------- Ajuste FCST ---------- */
 function fcLines() {
-  return S.A.combos.filter(c => Object.keys(c.fcstSug).length).map(c => { const e = S.fcEdits[c.key] || {}; return { c, incl: e.incl !== false, base: e.base != null ? +e.base : Math.round(c.dem) }; });
+  const L = S.A.combos.filter(c => Object.keys(c.fcstSug).length).map(c => { const e = S.fcEdits[c.key] || {}; return { c, incl: e.incl !== false, base: e.base != null ? +e.base : Math.round(c.dem) }; });
+  const ya = new Set(L.map(l => l.c.key));
+  for (const f of dvFcstForzadas()) { if (ya.has(f.c.key)) continue; const e = S.fcEdits[f.c.key] || {}; L.push({ c: f.c, incl: e.incl !== false, base: e.base != null ? +e.base : f.base }); }
+  return L;
 }
 function fcVisible() {
   const FS = new Set(filtered(true)); const base = fcLines().filter(l => FS.has(l.c));
@@ -843,95 +859,367 @@ function vFcst() {
   ${L.length > 300 ? `<div class="pager muted">Mostrando 300 de ${L.length}. Usa los filtros para acotar; la exportación incluye todas las marcadas.</div>` : ''}</section>`;
 }
 /* ---------- Devoluciones contra venta ----------
-   Venta Semanal (POS) y Devoluciones (VC + devolución de cliente) por tienda e item, juntadas
-   en su clave con el maestro de items. El valor en quetzales usa el precio promedio a Walmart
-   de cada clave, que Documentos del Centro saca del crudo semanal de bodega (rz.preciosWM). */
+   Venta Semanal (POS, OH) y Devoluciones (VC + devolución de cliente) por tienda e item; el item
+   se junta en su clave y su canal (Directo / CEDI) con la tabla Item NBR. Quetzales al precio
+   de venta a Walmart que Documentos saca del crudo semanal de bodega (rz.preciosWM).
+   Tres niveles: panorama → ficha de tienda → ficha de clave. Acciones por tienda + clave
+   (bajar envío en Entregas a CEDI, ajuste de FCST aquí) en localStorage 'rz.devAcciones' y en
+   _datos/devol_acciones.json. Reporte en Excel y para imprimir. */
 function preciosWM() { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (e) { return null; } }
+const DV_FMT = n => { const t = String(n || '').toUpperCase(); return /^DF\b/.test(t) ? 'Despensa Familiar' : /^MD\b|^MAXI/.test(t) ? 'Maxi Despensa' : /^PAIZ|^SUPERTIENDA/.test(t) ? 'Paiz' : /^WM\b|^WALMART/.test(t) ? 'Walmart' : /^DESPENSA/.test(t) ? 'Despensa Familiar' : 'Otro'; };
+function dvMeta() { return ((S.params.general.devMeta != null ? S.params.general.devMeta : 3.5) || 3.5) / 100; }
+function dvAcc() { try { return JSON.parse(localStorage.getItem('rz.devAcciones') || '{}') || {}; } catch (e) { return {}; } }
+async function dvAccGuardar(a) {
+  try { localStorage.setItem('rz.devAcciones', JSON.stringify(a)); } catch (e) { }
+  if (S.dir) { try { const datos = await sub(S.dir, '_datos', true); await writeJSON(datos, 'devol_acciones.json', a); } catch (e) { } }
+}
+let DVC = null;
 function devolDatos() {
   const D = S.data; if (!D || !D.dev || !D.venta) return null;
+  const firma = Object.keys(D.dev).join(',') + '|' + Object.keys(D.venta).join(',') + '|' + Object.keys(D.masters.items).length + '|' + (localStorage.getItem('rz.preciosWM') || '').length;
+  if (DVC && DVC.firma === firma && DVC.D === D) return DVC.R;
   const byItem = {};
-  for (const k in D.masters.items) { const it = D.masters.items[k]; if (it.itemD) byItem[it.itemD] = k; if (it.itemC) byItem[it.itemC] = k; }
+  for (const k in D.masters.items) { const it = D.masters.items[k]; if (it.itemD) byItem[it.itemD] = { clave: k, canal: 'Directo' }; if (it.itemC) byItem[it.itemC] = { clave: k, canal: 'CEDI' }; }
   const weeks = Object.keys(D.dev).map(Number).filter(L => D.venta[L]).sort((a, b) => a - b);
   if (!weeks.length) return null;
-  const tot = {}, porClave = {}, porTienda = {}, sinClave = new Set();
-  const acc = (o, L, campo, v) => { const x = o[L] || (o[L] = { pos: 0, dev: 0 }); x[campo] += v; };
+  const recs = {}, tiendas = {}, sinClave = new Set();
+  const stM = D.masters.stores || {};
+  const rec = (s, b, name) => {
+    const k = s + '|' + b.clave + '|' + b.canal;
+    if (!tiendas[s]) { const m = stM[s] || {}; tiendas[s] = { s, name: name || m.nombre || '', formato: m.formato || DV_FMT(name || m.nombre) }; }
+    else if (name && !tiendas[s].name) { tiendas[s].name = name; if (tiendas[s].formato === 'Otro') tiendas[s].formato = DV_FMT(name); }
+    return recs[k] || (recs[k] = { s, clave: b.clave, canal: b.canal, w: {} });
+  };
   for (const L of weeks) {
-    tot[L] = { pos: 0, dev: 0 };
-    for (const r of D.venta[L].rows) {
-      const c = byItem[r.i]; if (!c) { sinClave.add(r.i); continue; }
-      tot[L].pos += r.pos; acc(porClave[c] || (porClave[c] = {}), L, 'pos', r.pos);
-      const t = porTienda[r.s] || (porTienda[r.s] = { name: r.name, w: {}, c: {} }); acc(t.w, L, 'pos', r.pos); acc(t.c[c] || (t.c[c] = {}), L, 'pos', r.pos);
-    }
-    for (const r of D.dev[L].rows) {
-      const c = byItem[r.i]; if (!c) { sinClave.add(r.i); continue; }
-      tot[L].dev += r.dev; acc(porClave[c] || (porClave[c] = {}), L, 'dev', r.dev);
-      const t = porTienda[r.s] || (porTienda[r.s] = { name: '', w: {}, c: {} }); acc(t.w, L, 'dev', r.dev); acc(t.c[c] || (t.c[c] = {}), L, 'dev', r.dev);
-    }
+    for (const r of D.venta[L].rows) { const b = byItem[r.i]; if (!b) { sinClave.add(r.i); continue; } const x = rec(r.s, b, r.name); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.pos += r.pos; y.oh += r.oh || 0; }
+    for (const r of D.dev[L].rows) { const b = byItem[r.i]; if (!b) { sinClave.add(r.i); continue; } const x = rec(r.s, b, ''); const y = x.w[L] || (x.w[L] = { pos: 0, dev: 0, oh: 0 }); y.dev += r.dev; }
   }
   const pr = preciosWM();
-  return { weeks, tot, porClave, porTienda, sinClave: [...sinClave], precios: pr && pr.precios || null, preciosDe: pr };
+  const R = { weeks, recs: Object.values(recs), tiendas, sinClave: [...sinClave], P: (pr && pr.precios) || {}, preciosDe: pr, claves: [...new Set(Object.values(recs).map(r => r.clave))].sort() };
+  DVC = { firma, D, R };
+  return R;
 }
-const dPct = x => x && x.pos > 0 ? x.dev / x.pos : (x && x.dev > 0 ? null : 0);
-const sumW = (o, Ls) => Ls.reduce((a, L) => { const x = o[L]; if (x) { a.pos += x.pos; a.dev += x.dev; } return a; }, { pos: 0, dev: 0 });
+/* Suma de un grupo de registros en unas semanas: unidades, quetzales, OH (de la última). */
+function dvSum(R, list, Ls) {
+  const o = { pos: 0, dev: 0, q: 0, oh: 0, posQ: 0 };
+  const last = Ls[Ls.length - 1];
+  for (const r of list) {
+    const p = R.P[r.clave];
+    for (const L of Ls) { const x = r.w[L]; if (!x) continue; o.pos += x.pos; o.dev += x.dev; if (p != null) { o.q += x.dev * p; o.posQ += x.pos * p; } }
+    const y = r.w[last]; if (y) o.oh += y.oh;
+  }
+  o.pct = o.pos > 0 ? o.dev / o.pos : (o.dev > 0 ? null : 0);
+  return o;
+}
+const dvPctTxt = v => v == null ? 'sin venta' : pct(v, 1);
+function dvTag(v) { const m = dvMeta(); if (v == null) return '<span class="tag rojo">sin venta</span>'; return `<span class="tag ${v >= 2 * m ? 'rojo' : v >= m ? 'amarillo' : 'verde'}">${pct(v, 1)}</span>`; }
+const dvCol = v => { const m = dvMeta(); return v == null ? '#E24B4A' : v >= 4 * m ? '#E24B4A' : v >= 2 * m ? '#F09595' : v >= m ? '#FAC775' : v > 0 ? '#C0DD97' : 'transparent'; };
+const dvTx = v => { const m = dvMeta(); return v == null || v >= 4 * m ? '#501313' : v >= 2 * m ? '#791F1F' : v >= m ? '#633806' : '#27500A'; };
+const dvQ = v => v == null ? '—' : 'Q' + fmt(v);
+/* Contexto: semana elegida, sus 4 semanas y las 4 anteriores, y los registros que pasan los filtros. */
+function dvCtx(R) {
+  const f = S.dv, W = R.weeks;
+  const L = W.includes(f.sem) ? f.sem : W[W.length - 1], i = W.indexOf(L);
+  const u4 = W.slice(Math.max(0, i - 3), i + 1), p4 = W.slice(Math.max(0, i - 7), Math.max(0, i - 3));
+  const q = (f.tiendaQ || '').trim().toLowerCase();
+  const list = R.recs.filter(r => {
+    const t = R.tiendas[r.s];
+    if (f.formato && t.formato !== f.formato) return false;
+    if (f.canal && r.canal !== f.canal) return false;
+    if (f.clave && r.clave !== f.clave) return false;
+    if (q && !(String(r.s) + ' ' + (t.name || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  return { L, i, u4, p4, list, hayQ: Object.keys(R.P).length > 0 };
+}
+const dvVal = (o, enQ) => enQ ? o.q : o.dev;
+function dvPorTienda(R, list, Ls) {
+  const g = {}; list.forEach(r => (g[r.s] || (g[r.s] = [])).push(r));
+  return Object.entries(g).map(([s, l]) => ({ s: +s, t: R.tiendas[s], l, o: dvSum(R, l, Ls) }));
+}
+function dvPorClave(R, list, Ls) {
+  const g = {}; list.forEach(r => (g[r.clave] || (g[r.clave] = [])).push(r));
+  return Object.entries(g).map(([c, l]) => ({ c, l, o: dvSum(R, l, Ls) }));
+}
+/* Conclusiones de la semana, en texto. */
+function dvInsights(R, C) {
+  const out = [], m = dvMeta();
+  const cur = dvSum(R, C.list, C.u4), ant = C.p4.length ? dvSum(R, C.list, C.p4) : null;
+  if (cur.pct != null) out.push({ t: `La devolución de las últimas ${C.u4.length} semanas es <b>${pct(cur.pct, 1)}</b> de lo vendido${ant && ant.pct != null ? ` (antes ${pct(ant.pct, 1)})` : ''}, ${cur.pct > m ? '<b>sobre</b>' : 'bajo'} la meta de ${pct(m, 1)}${C.hayQ ? ` · ${dvQ(cur.q)}` : ''}.`, k: cur.pct > m ? 'mal' : 'bien' });
+  const cl = dvPorClave(R, C.list, C.u4).map(x => ({ ...x, a: C.p4.length ? dvSum(R, x.l, C.p4) : null }));
+  const sube = cl.filter(x => x.a && x.a.pct != null && x.o.pct != null && x.o.pct > m && x.o.pct >= x.a.pct * 1.25 && x.o.dev >= 20).sort((a, b) => (b.o.pct - b.a.pct) - (a.o.pct - a.a.pct))[0];
+  if (sube) { const ts = dvPorTienda(R, sube.l, C.u4).sort((a, b) => b.o.dev - a.o.dev); const top3 = ts.slice(0, 3).reduce((a, x) => a + x.o.dev, 0); out.push({ t: `<a data-dvclave="${esc(sube.c)}">${esc(sube.c)}</a> subió de ${pct(sube.a.pct, 1)} a <b>${pct(sube.o.pct, 1)}</b>; ${Math.round(top3 / (sube.o.dev || 1) * 100)}% viene de 3 tiendas (${ts.slice(0, 3).map(x => esc(x.t.name || x.s)).join(', ')}).`, k: 'mal' }); }
+  const ts = dvPorTienda(R, C.list, C.u4);
+  const sobre = ts.filter(x => x.o.dev > x.o.pos).sort((a, b) => b.o.dev - a.o.dev);
+  if (sobre.length) out.push({ t: `<b>${sobre.length}</b> tienda(s) devuelven más de lo que venden: ${sobre.slice(0, 4).map(x => `<a data-dvtienda="${x.s}">${esc(x.t.name || x.s)}</a>`).join(', ')}${sobre.length > 4 ? '…' : ''}.`, k: 'mal' });
+  const conQ = ts.filter(x => dvVal(x.o, C.hayQ) > 0).sort((a, b) => dvVal(b.o, C.hayQ) - dvVal(a.o, C.hayQ));
+  const tot = conQ.reduce((a, x) => a + dvVal(x.o, C.hayQ), 0); let acc = 0, n80 = 0; for (const x of conQ) { acc += dvVal(x.o, C.hayQ); n80++; if (acc >= tot * 0.8) break; }
+  if (conQ.length) out.push({ t: `<b>${n80}</b> de ${conQ.length} tiendas con devolución explican el 80% ${C.hayQ ? 'del costo' : 'de lo devuelto'}.`, k: 'info' });
+  const fmtos = {}; ts.forEach(x => { const f = fmtos[x.t.formato] || (fmtos[x.t.formato] = { pos: 0, dev: 0 }); f.pos += x.o.pos; f.dev += x.o.dev; });
+  const peor = Object.entries(fmtos).filter(([, v]) => v.pos > 0).sort((a, b) => b[1].dev / b[1].pos - a[1].dev / a[1].pos)[0];
+  if (peor && Object.keys(fmtos).length > 1) out.push({ t: `El formato con más devolución es <b>${esc(peor[0])}</b>: ${pct(peor[1].dev / peor[1].pos, 1)}.`, k: 'info' });
+  const cronicas = ts.filter(x => { const ws = C.u4.map(L => dvSum(R, x.l, [L])); return ws.length >= 3 && ws.every(o => o.pct == null || o.pct >= 2 * m); });
+  if (cronicas.length) out.push({ t: `<b>${cronicas.length}</b> tienda(s) llevan ${C.u4.length} semanas seguidas sobre el doble de la meta: ${cronicas.slice(0, 4).map(x => `<a data-dvtienda="${x.s}">${esc(x.t.name || x.s)}</a>`).join(', ')}${cronicas.length > 4 ? '…' : ''}.`, k: 'mal' });
+  return out;
+}
+function dvFiltros(R) {
+  const f = S.dv, fm = [...new Set(Object.values(R.tiendas).map(t => t.formato))].sort();
+  const sel = (k, opts, todos) => `<select data-dv="${k}" aria-label="${k}"><option value="">${todos}</option>${opts.map(o => `<option value="${esc(o[0])}" ${String(f[k]) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+  return `<div class="filters">
+   <select data-dv="sem" aria-label="Semana">${R.weeks.slice().reverse().map(w => `<option value="${w}" ${w === (R.weeks.includes(f.sem) ? f.sem : R.weeks[R.weeks.length - 1]) ? 'selected' : ''}>${wkTxt(w)}</option>`).join('')}</select>
+   ${sel('formato', fm.map(x => [x, x]), 'Todos los formatos')}
+   ${sel('canal', [['Directo', 'Directo (37)'], ['CEDI', 'CEDI (33)']], 'Directo y CEDI')}
+   ${sel('clave', R.claves.map(c => [c, c]), 'Todas las claves')}
+   <input type="text" data-dv="tiendaQ" placeholder="Buscar tienda…" value="${esc(f.tiendaQ || '')}" style="min-width:170px" aria-label="Buscar tienda">
+   <div class="seg" role="group" aria-label="Unidades o quetzales"><button data-act="dvModo" data-v="q" class="${f.modo !== 'u' ? 'on' : ''}">Q</button><button data-act="dvModo" data-v="u" class="${f.modo === 'u' ? 'on' : ''}">Unidades</button></div>
+   ${f.formato || f.canal || f.clave || f.tiendaQ ? '<button class="btn ghost" data-act="dvLimpiar">Quitar filtros</button>' : ''}
+  </div>`;
+}
+function dvKpis(R, C, list, titulo, esTienda) {
+  const cur = dvSum(R, list, C.u4), ant = C.p4.length ? dvSum(R, list, C.p4) : null, sem = dvSum(R, list, [C.L]);
+  const m = dvMeta(), enQ = S.dv.modo !== 'u' && C.hayQ;
+  const fl = (a, b) => a == null || b == null || !b ? '' : `<span style="color:${a > b ? 'var(--rz-crit,#F87171)' : 'var(--rz-ok,#4ADE80)'}">${a > b ? '▲' : '▼'} ${fmt(Math.abs(a / b - 1) * 100)}%</span> vs 4 sem antes`;
+  const ts = dvPorTienda(R, list, C.u4), sobre = ts.filter(x => x.o.pct == null || x.o.pct >= m).length;
+  return `<div class="kpis">
+   <div class="card kpi"><div class="l">Devuelto ${C.u4.length} sem${titulo ? ' · ' + esc(titulo) : ''}</div><div class="v">${enQ ? dvQ(cur.q) : fmt(cur.dev) + ' u'}</div><div class="s">${enQ ? fmt(cur.dev) + ' u · ' : (C.hayQ ? dvQ(cur.q) + ' · ' : '')}${fl(dvVal(cur, enQ), ant && dvVal(ant, enQ))}</div></div>
+   <div class="card kpi"><div class="l">% de lo vendido</div><div class="v" style="color:${cur.pct == null || cur.pct >= m ? 'var(--rz-crit,#F87171)' : 'var(--rz-ok,#4ADE80)'}">${dvPctTxt(cur.pct)}</div><div class="s">meta &lt; ${pct(m, 1)}${ant && ant.pct != null ? ' · antes ' + pct(ant.pct, 1) : ''}</div></div>
+   <div class="card kpi"><div class="l">${wkTxt(C.L)}</div><div class="v">${dvPctTxt(sem.pct)}</div><div class="s">${fmt(sem.dev)} u devueltas de ${fmt(sem.pos)} vendidas${C.hayQ ? ' · ' + dvQ(sem.q) : ''}</div></div>
+   ${esTienda ? (() => { const vd = sem.pos / 7; return `<div class="card kpi"><div class="l">Días de inventario</div><div class="v">${vd > 0 ? fmt(sem.oh / vd, 1) : '—'}</div><div class="s">${fmt(sem.oh)} u en tienda ÷ venta diaria de ${wkTxt(C.L)}</div></div>`; })() : `<div class="card kpi"><div class="l">Tiendas sobre la meta</div><div class="v">${sobre}</div><div class="s">de ${ts.length} con venta o devolución</div></div>`}
+  </div>`;
+}
+function dvAccBtns(s, clave) {
+  const a = dvAcc()[s + '|' + clave] || {};
+  return `<span class="chips" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost sm${a.envio ? ' on' : ''}" data-act="dvAcc" data-k="${s}|${esc(clave)}" data-a="envio" title="Entregas a CEDI usa menos días objetivo para esta tienda y clave">${a.envio ? '✓ ' : ''}Bajar envío</button><button class="btn ghost sm${a.fcst ? ' on' : ''}" data-act="dvAcc" data-k="${s}|${esc(clave)}" data-a="fcst" title="La combinación entra a Ajuste FCST con motivo devolución alta">${a.fcst ? '✓ ' : ''}Ajuste FCST</button></span>`;
+}
+function spark(vals) {
+  const v = vals.map(x => x == null ? null : Math.min(x, 1)), mx = Math.max(dvMeta() * 2, ...v.filter(x => x != null)), w = 80, h = 22;
+  const pts = v.map((x, i) => x == null ? null : [i * (w / Math.max(1, v.length - 1)), h - 2 - (x / mx) * (h - 4)]).filter(Boolean);
+  const my = h - 2 - (dvMeta() / mx) * (h - 4);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="0" x2="${w}" y1="${my}" y2="${my}" stroke="#6B7280" stroke-dasharray="2 2" stroke-width="1"/><polyline fill="none" stroke="#D98A00" stroke-width="1.6" points="${pts.map(p => p.join(',')).join(' ')}"/>${pts.length ? `<circle cx="${pts[pts.length - 1][0]}" cy="${pts[pts.length - 1][1]}" r="2.2" fill="#D98A00"/>` : ''}</svg>`;
+}
 function vDevol() {
   const R = devolDatos();
   if (!R) return `<div><div class="eyebrow">Venta Semanal y Devoluciones de Retail Link</div><h1>Devoluciones</h1></div><div class="card pad">Todavía no hay una semana con Venta Semanal y Devoluciones juntas. Súbelas en <b>Documentos</b> del Centro (o ponlas en las carpetas Venta Semanal y Devoluciones) y toca Actualizar.</div>`;
-  const W = R.weeks, L = W.includes(S.devWeek) ? S.devWeek : W[W.length - 1];
-  const i = W.indexOf(L), prev4 = W.slice(Math.max(0, i - 4), i), ult4 = W.slice(Math.max(0, i - 3), i + 1);
-  const P = R.precios, q = (c, u) => P && P[c] != null ? u * P[c] : null;
-  const cf = S.devClave;
-  const totL = cf ? (R.porClave[cf] || {})[L] || { pos: 0, dev: 0 } : R.tot[L];
-  const totP = cf ? sumW(R.porClave[cf] || {}, prev4) : sumW(R.tot, prev4);
-  const pctL = dPct(totL), pctP = prev4.length ? dPct(totP) : null;
-  const valL = cf ? q(cf, totL.dev) : (P ? Object.entries(R.porClave).reduce((a, [c, o]) => a + (q(c, (o[L] || {}).dev || 0) || 0), 0) : null);
-  const claves = Object.entries(R.porClave).map(([c, o]) => {
-    const x = o[L] || { pos: 0, dev: 0 }, y = sumW(o, ult4), z = sumW(o, prev4);
-    return { c, x, y, p: dPct(x), p4: dPct(y), pAnt: prev4.length ? dPct(z) : null, q: q(c, x.dev), q4: q(c, y.dev) };
-  }).filter(r => r.x.pos || r.x.dev || r.y.dev).sort((a, b) => (b.q4 ?? b.y.dev) - (a.q4 ?? a.y.dev));
-  const tiendas = Object.entries(R.porTienda).map(([s, t]) => {
-    const src = cf ? (t.c[cf] || {}) : t.w;
-    const y = sumW(src, ult4), x = src[L] || { pos: 0, dev: 0 };
-    const q4 = P ? (cf ? q(cf, y.dev) : Object.entries(t.c).reduce((a, [c, o]) => a + (q(c, sumW(o, ult4).dev) || 0), 0)) : null;
-    return { s, name: t.name, x, y, p4: dPct(y), p: dPct(x), q4 };
-  }).filter(r => r.y.dev > 0).sort((a, b) => b.y.dev - a.y.dev);
-  const G = S.params.general, alta = (G.devAltaPct || 15) / 100;
-  const pill = v => v == null ? '<span class="chip">sin venta</span>' : `<span class="${v >= alta ? 'chip warn' : 'muted'}">${pct(v, 1)}</span>`;
-  const flecha = (a, b) => a == null || b == null ? '' : a > b * 1.15 ? ' <span title="Sube contra las 4 semanas anteriores" style="color:var(--rz-crit,#F87171)">▲</span>' : a < b * 0.85 ? ' <span title="Baja contra las 4 semanas anteriores" style="color:var(--rz-ok,#4ADE80)">▼</span>' : '';
-  const Q = v => v == null ? '—' : 'Q' + fmt(v);
-  const sobre = tiendas.filter(t => t.y.dev > t.y.pos).length;
+  if (S.dv.tienda && R.tiendas[S.dv.tienda]) return vDevolTienda(R);
+  if (S.dv.fclave && R.claves.includes(S.dv.fclave)) return vDevolClave(R);
+  const C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
+  const ins = dvInsights(R, C);
+  const ts = dvPorTienda(R, C.list, C.u4).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
+  const cls = dvPorClave(R, C.list, C.u4).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
+  /* mapa de calor: 20 tiendas con más devolución × claves */
+  const topT = ts.filter(x => x.o.dev > 0).slice(0, 20), clH = cls.filter(x => x.o.dev > 0 || x.o.pos > 0).map(x => x.c);
+  const heat = `<div class="tw"><table class="heat"><thead><tr><th>Tienda</th>${clH.map(c => `<th class="c"><a data-dvclave="${esc(c)}">${esc(c)}</a></th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+   ${topT.map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td>${clH.map(c => { const o = dvSum(R, x.l.filter(r => r.clave === c), C.u4); if (!o.pos && !o.dev) return '<td></td>'; return `<td class="c" data-dvtienda="${x.s}" title="${esc(x.t.name)} · ${esc(c)}: ${fmt(o.dev)} u de ${fmt(o.pos)} vendidas${C.hayQ ? ' · ' + dvQ(o.q) : ''}" style="background:${dvCol(o.pct)};color:${dvTx(o.pct)};cursor:pointer">${o.dev ? (o.pct == null ? '∞' : fmt(o.pct * 100)) : ''}</td>`; }).join('')}<td class="r"><b>${enQ ? dvQ(x.o.q) : fmt(x.o.dev)}</b></td></tr>`).join('')}</tbody></table></div>`;
+  const acc = dvAcc(), accL = Object.entries(acc).filter(([, a]) => a.envio || a.fcst);
   return `
-  <div class="between"><div><div class="eyebrow">Devolución = (VC + devolución de cliente) ÷ venta POS · ${ult4.length} semanas = ${wkTxt(ult4[0])} a ${wkTxt(L)}</div><h1>Devoluciones</h1></div>
-  <div class="chips"><select data-act="devWeek" aria-label="Semana">${W.slice().reverse().map(w => `<option value="${w}" ${w === L ? 'selected' : ''}>${wkTxt(w)}</option>`).join('')}</select>
-  <select data-act="devClave" aria-label="Clave"><option value="">Todas las claves</option>${Object.keys(R.porClave).sort().map(c => `<option ${c === cf ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
-  <div class="kpis">
-   <div class="card kpi"><div class="l">Vendido ${wkTxt(L)}</div><div class="v">${fmt(totL.pos)}</div><div class="s">bolsas en POS${cf ? ' · ' + esc(cf) : ''}</div></div>
-   <div class="card kpi"><div class="l">Devuelto</div><div class="v">${fmt(totL.dev)}</div><div class="s">${valL != null ? Q(valL) + ' a precio Walmart' : 'sin precios: carga el crudo semanal de bodega en Documentos'}</div></div>
-   <div class="card kpi"><div class="l">Devolución</div><div class="v">${pct(pctL, 1)}${flecha(pctL, pctP)}</div><div class="s">${pctP != null ? 'antes ' + pct(pctP, 1) + ' (4 sem)' : 'sin semanas anteriores'}</div></div>
-   <div class="card kpi"><div class="l">Tiendas que devuelven más de lo que venden</div><div class="v">${sobre}</div><div class="s">en las últimas ${ult4.length} semanas</div></div>
+  <div class="between"><div><div class="eyebrow">Devolución = (VC + devolución de cliente) ÷ venta POS · meta &lt; ${pct(dvMeta(), 1)} · ${C.u4.length} semanas: ${wkTxt(C.u4[0])} a ${wkTxt(C.L)}</div><h1>Devoluciones</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="dvPrint">Imprimir / PDF</button><button class="btn" data-act="dvExcel">Exportar Excel</button></div></div>
+  ${dvFiltros(R)}
+  ${ins.length ? `<section class="card pad"><h2>Lo que hay que ver esta semana</h2><ul class="ins">${ins.map(x => `<li class="${x.k}">${x.t}</li>`).join('')}</ul></section>` : ''}
+  ${dvKpis(R, C, C.list)}
+  <div class="g2">
+   <section class="card pad"><h2>Tendencia semanal</h2><div style="height:240px;margin-top:8px"><canvas id="dvTend" aria-label="Devolución por semana"></canvas></div></section>
+   <section class="card pad"><h2>Pareto · ${enQ ? 'quetzales' : 'unidades'} por tienda</h2><div style="height:240px;margin-top:8px"><canvas id="dvPareto" aria-label="Pareto por tienda"></canvas></div></section>
   </div>
-  <section class="card pad"><h2>Tendencia semanal${cf ? ' · ' + esc(cf) : ''}</h2><div style="height:260px;margin-top:10px"><canvas id="devChart" aria-label="Devolución por semana"></canvas></div></section>
-  <section class="card"><div class="between pad" style="align-items:center"><h2>Por clave</h2><span class="small muted">${P ? 'Precio promedio a Walmart del crudo ' + esc(fdate(R.preciosDe.desde)) + ' a ' + esc(fdate(R.preciosDe.hasta)) : ''}${R.sinClave.length ? ' · ' + R.sinClave.length + ' item(s) sin clave en el maestro' : ''}</span></div>
-  <div class="tw"><table><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">% 4 sem</th><th class="r">% 4 sem antes</th><th class="r">Valor sem</th><th class="r">Valor 4 sem</th></tr></thead>
-  <tbody>${claves.map(r => `<tr${r.c === cf ? ' style="background:var(--rz-elev,#1F232B)"' : ''}><td><b>${esc(r.c)}</b> <span class="muted small">${esc((S.params.items[r.c] || {}).desc || '')}</span></td><td class="r">${fmt(r.x.pos)}</td><td class="r">${fmt(r.x.dev)}</td><td class="r">${pill(r.p)}</td><td class="r">${pill(r.p4)}${flecha(r.p4, r.pAnt)}</td><td class="r muted">${r.pAnt == null ? '—' : pct(r.pAnt, 1)}</td><td class="r">${Q(r.q)}</td><td class="r"><b>${Q(r.q4)}</b></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Sin datos.</td></tr>'}</tbody></table></div></section>
-  <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas con más devolución · ${ult4.length} semanas${cf ? ' · ' + esc(cf) : ''}</h2><span class="small muted">${tiendas.length} tiendas con devolución</span></div>
-  <div class="tw"><table><thead><tr><th>Tienda</th><th class="r">Vendido 4 sem</th><th class="r">Devuelto 4 sem</th><th class="r">% 4 sem</th><th class="r">% ${wkTxt(L)}</th><th class="r">Valor 4 sem</th></tr></thead>
-  <tbody>${tiendas.slice(0, 40).map(t => `<tr><td>${t.s} ${esc(t.name)}</td><td class="r">${fmt(t.y.pos)}</td><td class="r">${fmt(t.y.dev)}</td><td class="r">${pill(t.p4)}</td><td class="r">${pill(t.p)}</td><td class="r">${Q(t.q4)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin devoluciones.</td></tr>'}</tbody></table></div>
-  ${tiendas.length > 40 ? `<div class="pager muted">Mostrando 40 de ${tiendas.length}.</div>` : ''}</section>`;
+  <section class="card pad"><div class="between" style="align-items:center"><h2>Venta contra devolución por tienda</h2><span class="small muted">Cada punto es una tienda (tamaño = ${enQ ? 'quetzales' : 'unidades'} devueltos). Arriba a la derecha: vende mucho y devuelve mucho. Toca un punto para ver su ficha.</span></div><div style="height:320px;margin-top:8px"><canvas id="dvScatter" aria-label="Venta contra devolución"></canvas></div></section>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Mapa de calor · % devuelto, ${C.u4.length} semanas</h2><span class="small muted"><span class="sw" style="background:#C0DD97"></span>bajo la meta <span class="sw" style="background:#FAC775"></span>meta a 2× <span class="sw" style="background:#F09595"></span>2× a 4× <span class="sw" style="background:#E24B4A"></span>más de 4×</span></div>${heat}</section>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Por clave</h2><span class="small muted">${C.hayQ ? 'Precio de venta a Walmart del crudo ' + esc(fdate(R.preciosDe.desde)) + ' a ' + esc(fdate(R.preciosDe.hasta)) : 'Sin precios: sube el crudo semanal de bodega en Documentos'}${R.sinClave.length ? ' · ' + R.sinClave.length + ' item(s) sin clave en Item NBR' : ''}</span></div>
+  <div class="tw"><table><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th class="r">% ${wkTxt(C.L)}</th></tr></thead>
+  <tbody>${cls.map(x => { const s1 = dvSum(R, x.l, [C.L]); return `<tr class="click" data-dvclave="${esc(x.c)}"><td><b>${esc(x.c)}</b> <span class="muted small">${esc((S.params.items[x.c] || {}).desc || '')}</span></td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td class="r">${dvPctTxt(s1.pct)}</td></tr>`; }).join('')}</tbody></table></div></section>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas · ${C.u4.length} semanas</h2><span class="small muted">${ts.length} tiendas · toca una para ver el detalle por item</span></div>
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th class="r">Días inv.</th></tr></thead>
+  <tbody>${ts.filter(x => x.o.dev > 0).slice(0, 60).map(x => { const s1 = dvSum(R, x.l, [C.L]); const vd = s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td>${x.s} ${esc(x.t.name)}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td class="r">${vd > 0 ? fmt(s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+  ${ts.filter(x => x.o.dev > 0).length > 60 ? `<div class="pager muted">Mostrando 60 de ${ts.filter(x => x.o.dev > 0).length}. Usa los filtros para acotar.</div>` : ''}</section>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Acciones · ${accL.length}</h2><span class="chips"><button class="btn ghost" data-act="dvSugerir">Marcar sugeridas (las 40 de más costo con ≥ 2× meta y ≥ 8 u)</button>${accL.length ? '<button class="btn ghost" data-act="dvAccLimpiar">Quitar todas</button>' : ''}</span></div>
+  <div class="pad small muted" style="padding-top:0">«Bajar envío»: Entregas a CEDI (Sugerido envío) usa ${S.params.general.devDiasObj || 7} días objetivo en vez de los suyos para esa tienda y clave. «Ajuste FCST»: la combinación entra a Ajuste FCST con motivo devolución alta y base = venta menos lo devuelto.</div>
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Clave</th><th class="r">% 4 sem</th><th class="r">Devuelto</th><th class="r">Q</th><th>Desde</th><th>Acciones</th></tr></thead><tbody>
+  ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? new Date(a.desde).toLocaleDateString('es-GT') : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
 }
+function vDevolTienda(R) {
+  const s = S.dv.tienda, t = R.tiendas[s], C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
+  const list = R.recs.filter(r => String(r.s) === String(s) && (!S.dv.canal || r.canal === S.dv.canal));
+  const W8 = R.weeks.slice(Math.max(0, C.i - 7), C.i + 1);
+  const filas = list.map(r => ({ r, s1: dvSum(R, [r], [C.L]), o: dvSum(R, [r], C.u4) })).filter(x => x.o.pos || x.o.dev).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
+  const it = c => S.params.items[c] || {};
+  return `
+  <div class="between"><div><div class="eyebrow"><a data-act="dvVolver">Devoluciones</a> › Tienda · ${esc(t.formato)}</div><h1>${s} ${esc(t.name)}</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="dvVolver">← Volver al panorama</button></div></div>
+  ${dvFiltros(R)}
+  ${dvKpis(R, C, list, '', true)}
+  <section class="card pad"><h2>Tendencia semanal de la tienda</h2><div style="height:220px;margin-top:8px"><canvas id="dvTend" aria-label="Devolución por semana de la tienda"></canvas></div></section>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Detalle por item</h2><span class="small muted">Días inv. = inventario en tienda ÷ venta diaria de ${wkTxt(C.L)}. Muchos días + devolución alta = se manda de más.</span></div>
+  <div class="tw"><table><thead><tr><th>Clave</th><th>Canal · item</th><th class="r">Vendido sem</th><th class="r">Devuelto sem</th><th class="r">% sem</th><th class="r">Q sem</th><th class="r">Vendido 4 sem</th><th class="r">Devuelto 4 sem</th><th class="r">% 4 sem</th><th class="r">Q 4 sem</th><th>8 semanas</th><th class="r">OH</th><th class="r">Días inv.</th><th>Acciones</th></tr></thead>
+  <tbody>${filas.map(x => { const vd = x.s1.pos / 7; return `<tr><td><a data-dvclave="${esc(x.r.clave)}"><b>${esc(x.r.clave)}</b></a><br><span class="muted small">${esc(it(x.r.clave).desc || '')}</span></td><td class="small">${x.r.canal}<br><span class="muted">${esc(x.r.canal === 'Directo' ? it(x.r.clave).itemD : it(x.r.clave).itemC)}</span></td>
+    <td class="r">${fmt(x.s1.pos)}</td><td class="r">${fmt(x.s1.dev)}</td><td class="r">${x.s1.pos || x.s1.dev ? dvTag(x.s1.pct) : ''}</td><td class="r">${dvQ(C.hayQ ? x.s1.q : null)}</td>
+    <td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r"><b>${dvQ(C.hayQ ? x.o.q : null)}</b></td>
+    <td>${spark(W8.map(L => dvSum(R, [x.r], [L]).pct))}</td><td class="r">${fmt(x.s1.oh)}</td><td class="r">${vd > 0 ? fmt(x.s1.oh / vd, 1) : '—'}</td><td>${dvAccBtns(s, x.r.clave)}</td></tr>`; }).join('') || '<tr><td colspan="14" class="empty">Sin datos para esta tienda.</td></tr>'}</tbody></table></div></section>
+  <section class="card"><div class="pad"><h2>Semana por semana</h2></div><div class="tw"><table><thead><tr><th>Clave</th>${W8.map(L => `<th class="r">${wkTxt(L)}</th>`).join('')}</tr></thead><tbody>
+  ${[...new Set(filas.map(x => x.r.clave))].map(c => { const l = list.filter(r => r.clave === c); return `<tr><td><b>${esc(c)}</b></td>${W8.map(L => { const o = dvSum(R, l, [L]); return `<td class="r" style="background:${o.dev ? dvCol(o.pct) : 'transparent'};color:${o.dev ? dvTx(o.pct) : 'inherit'}" title="${fmt(o.dev)} de ${fmt(o.pos)}">${o.dev ? (enQ ? dvQ(o.q) : fmt(o.dev) + ' / ' + fmt(o.pos)) : (o.pos ? '<span class="muted">0</span>' : '')}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div><div class="pager muted">${enQ ? 'Quetzales devueltos' : 'Devuelto / vendido'} por semana; el color es el % contra la meta.</div></section>`;
+}
+function vDevolClave(R) {
+  const c = S.dv.fclave, C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
+  const list = C.list.filter(r => r.clave === c);
+  const ts = dvPorTienda(R, list, C.u4).filter(x => x.o.dev > 0).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
+  const fm = {}; dvPorTienda(R, list, C.u4).forEach(x => { const f = fm[x.t.formato] || (fm[x.t.formato] = { pos: 0, dev: 0, q: 0 }); f.pos += x.o.pos; f.dev += x.o.dev; f.q += x.o.q; });
+  const can = ['Directo', 'CEDI'].map(k => ({ k, o: dvSum(R, list.filter(r => r.canal === k), C.u4) }));
+  return `
+  <div class="between"><div><div class="eyebrow"><a data-act="dvVolver">Devoluciones</a> › Clave</div><h1>${esc(c)} <span class="muted" style="font-size:16px;font-weight:400">${esc((S.params.items[c] || {}).desc || '')}</span></h1></div>
+  <div class="chips"><button class="btn ghost" data-act="dvVolver">← Volver al panorama</button></div></div>
+  ${dvFiltros(R)}
+  ${dvKpis(R, C, list, c)}
+  <div class="g2">
+   <section class="card pad"><h2>Tendencia semanal</h2><div style="height:220px;margin-top:8px"><canvas id="dvTend"></canvas></div></section>
+   <section class="card"><div class="pad"><h2>Por formato y canal</h2></div><div class="tw"><table><thead><tr><th></th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr></thead><tbody>
+   ${Object.entries(fm).sort((a, b) => b[1].dev - a[1].dev).map(([k, o]) => `<tr><td>${esc(k)}</td><td class="r">${fmt(o.pos)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvTag(o.pos ? o.dev / o.pos : null)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td></tr>`).join('')}
+   ${can.map(x => `<tr><td>Canal ${x.k}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${x.o.pos || x.o.dev ? dvTag(x.o.pct) : ''}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td></tr>`).join('')}</tbody></table></div></section>
+  </div>
+  <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas que devuelven ${esc(c)}</h2><span class="small muted">${ts.length} tiendas</span></div>
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th>Acciones</th></tr></thead><tbody>
+  ${ts.slice(0, 80).map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${dvAccBtns(x.s, c)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+/* gráficas */
 function drawDevChart() {
-  const R = devolDatos(), el = $('#devChart'); if (!R || !el || typeof Chart === 'undefined') return;
-  const cf = S.devClave, src = cf ? (R.porClave[cf] || {}) : R.tot;
-  const W = R.weeks.slice(-12);
-  const dev = W.map(L => (src[L] || {}).dev || 0), pc = W.map(L => { const v = dPct(src[L]); return v == null ? null : Math.round(v * 1000) / 10; });
+  const R = devolDatos(); if (!R || typeof Chart === 'undefined') return;
+  const C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ, m = dvMeta();
+  let list = C.list;
+  if (S.dv.tienda) list = R.recs.filter(r => String(r.s) === String(S.dv.tienda) && (!S.dv.canal || r.canal === S.dv.canal));
+  else if (S.dv.fclave) list = C.list.filter(r => r.clave === S.dv.fclave);
   if (window.Chart) { Chart.defaults.color = '#9CA3AF'; Chart.defaults.borderColor = '#262A32'; }
-  S.chart = new Chart(el, {
-    data: { labels: W.map(L => 'S' + String(L % 100).padStart(2, '0')), datasets: [
-      { type: 'bar', label: 'Devuelto (bolsas)', data: dev, backgroundColor: '#9AA7B8', borderRadius: 3, yAxisID: 'y', order: 2 },
-      { type: 'line', label: '% de lo vendido', data: pc, borderColor: '#D98A00', backgroundColor: '#D98A00', borderWidth: 2.5, pointRadius: 3, yAxisID: 'y1', spanGaps: true, order: 1 }] },
-    options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 12 } } }, tooltip: { callbacks: { label: x => x.dataset.label + ': ' + fmt(x.parsed.y, x.dataset.yAxisID === 'y1' ? 1 : 0) + (x.dataset.yAxisID === 'y1' ? '%' : '') } } },
-      scales: { y: { beginAtZero: true, grid: { color: '#262A32' }, ticks: { font: { size: 11 } } }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { font: { size: 11 }, callback: v => v + '%' } }, x: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
-  });
+  S.charts = S.charts || [];
+  S.charts.forEach(c => { try { c.destroy(); } catch (e) { } }); S.charts = [];
+  const el = $('#dvTend');
+  if (el) {
+    const W = R.weeks.slice(Math.max(0, C.i - 11), C.i + 1);
+    const os = W.map(L => dvSum(R, list, [L]));
+    S.charts.push(new Chart(el, {
+      data: { labels: W.map(L => 'S' + String(L % 100).padStart(2, '0')), datasets: [
+        { type: 'bar', label: enQ ? 'Devuelto (Q)' : 'Devuelto (bolsas)', data: os.map(o => Math.round(dvVal(o, enQ))), backgroundColor: W.map(L => L === C.L ? '#85B7EB' : '#4B5563'), borderRadius: 3, yAxisID: 'y', order: 3 },
+        { type: 'line', label: '% de lo vendido', data: os.map(o => o.pct == null ? null : Math.round(o.pct * 1000) / 10), borderColor: '#D98A00', backgroundColor: '#D98A00', borderWidth: 2.5, pointRadius: 3, yAxisID: 'y1', spanGaps: true, order: 1 },
+        { type: 'line', label: 'Meta', data: W.map(() => Math.round(m * 1000) / 10), borderColor: '#F87171', borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, yAxisID: 'y1', order: 2 }] },
+      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 12 } } }, tooltip: { callbacks: { label: x => x.dataset.label + ': ' + fmt(x.parsed.y, x.dataset.yAxisID === 'y1' ? 1 : 0) + (x.dataset.yAxisID === 'y1' ? '%' : '') } } },
+        scales: { y: { beginAtZero: true, grid: { color: '#262A32' }, ticks: { font: { size: 11 } } }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { font: { size: 11 }, callback: v => v + '%' } }, x: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
+    }));
+  }
+  const ep = $('#dvPareto');
+  if (ep) {
+    const ts = dvPorTienda(R, list, C.u4).filter(x => dvVal(x.o, enQ) > 0).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
+    const tot = ts.reduce((a, x) => a + dvVal(x.o, enQ), 0); let acc = 0;
+    const top = ts.slice(0, 25), cum = top.map(x => { acc += dvVal(x.o, enQ); return Math.round(acc / (tot || 1) * 1000) / 10; });
+    S.charts.push(new Chart(ep, {
+      data: { labels: top.map(x => String(x.s)), datasets: [
+        { type: 'bar', label: enQ ? 'Q devueltos' : 'Bolsas devueltas', data: top.map(x => Math.round(dvVal(x.o, enQ))), backgroundColor: '#85B7EB', borderRadius: 3, yAxisID: 'y', order: 2 },
+        { type: 'line', label: '% acumulado', data: cum, borderColor: '#E5E7EB', borderWidth: 2, pointRadius: 2, yAxisID: 'y1', order: 1 }] },
+      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        onClick: (e, els) => { if (els.length) { S.dv.tienda = top[els[0].index].s; render(); window.scrollTo(0, 0); } },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 12 } } }, tooltip: { callbacks: { title: x => { const t = top[x[0].dataIndex]; return t.s + ' ' + (t.t.name || ''); }, label: x => x.dataset.label + ': ' + fmt(x.parsed.y, x.dataset.yAxisID === 'y1' ? 1 : 0) + (x.dataset.yAxisID === 'y1' ? '%' : '') } } },
+        scales: { y: { beginAtZero: true, grid: { color: '#262A32' }, ticks: { font: { size: 11 } } }, y1: { min: 0, max: 100, position: 'right', grid: { display: false }, ticks: { font: { size: 11 }, callback: v => v + '%' } }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } } }
+    }));
+  }
+  const es = $('#dvScatter');
+  if (es) {
+    const ts = dvPorTienda(R, list, C.u4).filter(x => x.o.pos > 0);
+    const mx = Math.max(1, ...ts.map(x => dvVal(x.o, enQ)));
+    const pts = ts.map(x => ({ x: x.o.pos, y: Math.min(100, Math.round(x.o.pct * 1000) / 10), r: 3 + 14 * Math.sqrt(dvVal(x.o, enQ) / mx), t: x }));
+    const med = (() => { const v = ts.map(x => x.o.pos).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; })();
+    S.charts.push(new Chart(es, {
+      type: 'bubble',
+      data: { datasets: [{ label: 'Tiendas', data: pts, backgroundColor: pts.map(p => dvCol(p.t.o.pct) === 'transparent' ? '#9CA3AF' : dvCol(p.t.o.pct)), borderColor: 'rgba(0,0,0,0)' }] },
+      options: { maintainAspectRatio: false, animation: false,
+        onClick: (e, els) => { if (els.length) { S.dv.tienda = pts[els[0].index].t.s; render(); window.scrollTo(0, 0); } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => { const p = pts[x.dataIndex]; return p.t.s + ' ' + (p.t.t.name || '') + ': ' + fmt(p.t.o.pos) + ' vendidas · ' + pct(p.t.o.pct, 1) + (C.hayQ ? ' · ' + dvQ(p.t.o.q) : ''); } } } },
+        scales: { x: { type: 'logarithmic', title: { display: true, text: 'Vendido ' + C.u4.length + ' semanas (escala log)' }, grid: { color: '#262A32' }, ticks: { font: { size: 11 } } }, y: { beginAtZero: true, max: Math.min(100, Math.max(15, ...pts.map(p => p.y)) + 2), title: { display: true, text: '% devuelto' }, grid: { color: '#262A32' }, ticks: { font: { size: 11 }, callback: v => v + '%' } } } },
+      plugins: [{ id: 'cuadrantes', afterDraw(ch) { const { ctx, chartArea: a, scales: s } = ch; ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#F87171'; const y = s.y.getPixelForValue(m * 100); ctx.beginPath(); ctx.moveTo(a.left, y); ctx.lineTo(a.right, y); ctx.stroke(); ctx.strokeStyle = '#6B7280'; if (med > 0) { const x = s.x.getPixelForValue(med); ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); } ctx.setLineDash([]); ctx.fillStyle = '#9CA3AF'; ctx.font = '11px sans-serif'; ctx.fillText('meta ' + pct(m, 1), a.left + 6, y - 5); ctx.textAlign = 'right'; ctx.fillText('vende mucho y devuelve mucho', a.right - 6, a.top + 14); ctx.textAlign = 'left'; ctx.fillText('vende poco y devuelve mucho', a.left + 6, a.top + 14); ctx.restore(); } }]
+    }));
+  }
+}
+/* acciones */
+async function dvToggleAcc(k, que) {
+  const a = dvAcc(), cur = a[k] || {};
+  cur[que] = !cur[que];
+  if (!cur.desde) cur.desde = Date.now();
+  if (!cur.envio && !cur.fcst) delete a[k]; else a[k] = cur;
+  await dvAccGuardar(a); render();
+  toast(cur[que] ? (que === 'envio' ? 'Marcada para bajar el envío en Entregas a CEDI' : 'Marcada para Ajuste FCST') : 'Acción quitada');
+}
+async function dvSugerir() {
+  const R = devolDatos(); if (!R) return; const C = dvCtx(R), m = dvMeta(), a = dvAcc();
+  const g = {}; C.list.forEach(r => (g[r.s + '|' + r.clave] || (g[r.s + '|' + r.clave] = [])).push(r));
+  let n = 0;
+  const cand = Object.entries(g).map(([k, l]) => [k, dvSum(R, l, C.u4)]).filter(([k, o]) => o.dev >= 8 && (o.pct == null || o.pct >= 2 * m) && !(a[k] && a[k].envio)).sort((x, y) => (y[1].q - x[1].q) || (y[1].dev - x[1].dev)).slice(0, 40);
+  for (const [k] of cand) { a[k] = { ...(a[k] || {}), envio: true, desde: (a[k] && a[k].desde) || Date.now() }; n++; }
+  await dvAccGuardar(a); render(); toast(n ? n + ' combinaciones marcadas para bajar el envío' : 'No hay combinaciones nuevas que marcar');
+}
+/* Ajuste FCST: las combinaciones marcadas entran aunque no tengan sesgo, con motivo devolución alta. */
+function dvFcstForzadas() {
+  if (!S.A) return [];
+  const a = dvAcc(), R = devolDatos(), out = [];
+  for (const [k, x] of Object.entries(a)) {
+    if (!x.fcst) continue;
+    const c = S.A.combos.find(z => z.key === k); if (!c) continue;
+    let p = 0; if (R) { const C = dvCtx(R); const o = dvSum(R, R.recs.filter(r => r.s + '|' + r.clave === k), C.u4); p = o.pct == null ? 1 : o.pct; }
+    out.push({ c: Object.assign(Object.create(c), { motivo: 'Devolución alta (marcada en Devoluciones)' }), base: Math.max(0, Math.round((c.dem || 0) * (1 - Math.min(1, p)))) });
+  }
+  return out;
+}
+/* reporte */
+function dvReporteDatos() {
+  const R = devolDatos(), C = dvCtx(R);
+  const cls = dvPorClave(R, C.list, C.u4).sort((a, b) => b.o.q - a.o.q || b.o.dev - a.o.dev);
+  const ts = dvPorTienda(R, C.list, C.u4).filter(x => x.o.dev > 0).sort((a, b) => b.o.q - a.o.q || b.o.dev - a.o.dev);
+  return { R, C, cls, ts, cur: dvSum(R, C.list, C.u4), ant: C.p4.length ? dvSum(R, C.list, C.p4) : null, ins: dvInsights(R, C) };
+}
+async function dvExcel() {
+  const { R, C, cls, ts, cur, ant, ins } = dvReporteDatos();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
+  const hoja = (nombre, head, rows, anchos) => {
+    const ws = wb.addWorksheet(nombre); ws.addRow(head); rows.forEach(r => ws.addRow(r));
+    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
+    head.forEach((h, i) => { ws.getColumn(i + 1).width = (anchos && anchos[i]) || Math.max(10, String(h).length + 2); });
+    ws.views = [{ state: 'frozen', ySplit: 1 }]; return ws;
+  };
+  const p = v => v == null ? null : Math.round(v * 10000) / 10000, q = v => Math.round(v * 100) / 100;
+  const r1 = hoja('Resumen', ['Indicador', 'Valor'], [
+    ['Semanas', wkTxt(C.u4[0]) + ' a ' + wkTxt(C.L)], ['Filtros', [S.dv.formato, S.dv.canal, S.dv.clave, S.dv.tiendaQ].filter(Boolean).join(' · ') || 'Ninguno'],
+    ['Vendido (u)', cur.pos], ['Devuelto (u)', cur.dev], ['% devuelto', p(cur.pct)], ['Meta', p(dvMeta())], ['Devuelto (Q)', q(cur.q)],
+    ['% 4 semanas anteriores', ant ? p(ant.pct) : null], ['Devuelto Q 4 semanas anteriores', ant ? q(ant.q) : null], [], ['Lo que hay que ver'],
+    ...ins.map(x => [x.t.replace(/<[^>]+>/g, '')])], [36, 60]);
+  [5, 6, 8].forEach(rn => { r1.getCell('B' + rn).numFmt = '0.0%'; });
+  hoja('Por clave', ['Clave', 'Descripción', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q', '% semana ' + wkTxt(C.L)],
+    cls.map(x => [x.c, (S.params.items[x.c] || {}).desc || '', x.o.pos, x.o.dev, p(x.o.pct), q(x.o.q), p(dvSum(R, x.l, [C.L]).pct)]), [10, 40, 10, 10, 11, 12, 16]).getColumn(5).numFmt = '0.0%';
+  hoja('Por tienda', ['Tienda', 'Nombre', 'Formato', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q', 'Sobre la meta'],
+    ts.map(x => [x.s, x.t.name, x.t.formato, x.o.pos, x.o.dev, p(x.o.pct), q(x.o.q), x.o.pct == null || x.o.pct >= dvMeta() ? 'Sí' : 'No']), [9, 30, 18, 10, 10, 11, 12, 12]).getColumn(6).numFmt = '0.0%';
+  const det = []; ts.forEach(x => x.l.forEach(r => { const o = dvSum(R, [r], C.u4); if (!o.dev && !o.pos) return; const it = S.params.items[r.clave] || {}; det.push([x.s, x.t.name, x.t.formato, r.clave, r.canal, r.canal === 'Directo' ? it.itemD : it.itemC, o.pos, o.dev, p(o.pct), q(o.q)]); }));
+  hoja('Tienda x item', ['Tienda', 'Nombre', 'Formato', 'Clave', 'Canal', 'Item NBR', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], det, [9, 30, 18, 10, 10, 12, 10, 10, 11, 12]).getColumn(9).numFmt = '0.0%';
+  const sem = []; R.weeks.forEach(L => { const o = dvSum(R, C.list, [L]); sem.push([wkTxt(L), o.pos, o.dev, p(o.pct), q(o.q)]); });
+  hoja('Por semana', ['Semana', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], sem, [14, 10, 10, 11, 12]).getColumn(4).numFmt = '0.0%';
+  const acc = Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); const o = dvSum(R, R.recs.filter(r => String(r.s) === s && r.clave === c), C.u4); return [+s, (R.tiendas[s] || {}).name || '', c, a.envio ? 'Sí' : '', a.fcst ? 'Sí' : '', o.dev, p(o.pct), q(o.q)]; });
+  hoja('Acciones', ['Tienda', 'Nombre', 'Clave', 'Bajar envío', 'Ajuste FCST', 'Devuelto 4 sem', '% 4 sem', 'Q 4 sem'], acc, [9, 30, 10, 12, 12, 14, 10, 10]).getColumn(7).numFmt = '0.0%';
+  const buf = await wb.xlsx.writeBuffer();
+  const name = 'Devoluciones ' + wkTxt(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx';
+  if (S.dir) { try { await writeFile(S.dir, 'Devoluciones/Reportes/' + name, new Blob([buf])); toast('Guardado en Devoluciones/Reportes/' + name); } catch (e) { } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+function dvPrint() {
+  const { R, C, cls, ts, cur, ant, ins } = dvReporteDatos(), m = dvMeta();
+  const W = R.weeks.slice(Math.max(0, C.i - 11), C.i + 1), os = W.map(L => dvSum(R, C.list, [L]));
+  const mxQ = Math.max(1, ...os.map(o => C.hayQ ? o.q : o.dev)), mxP = Math.max(m * 2, ...os.map(o => o.pct || 0));
+  const bw = 600 / W.length;
+  const svg = `<svg viewBox="0 0 640 190" width="100%" height="190" preserveAspectRatio="none">${os.map((o, i) => { const h = (C.hayQ ? o.q : o.dev) / mxQ * 140; return `<rect x="${32 + i * bw}" y="${160 - h}" width="${bw - 8}" height="${h}" fill="#BFDBFE"/><text x="${32 + i * bw + (bw - 8) / 2}" y="176" font-size="10" text-anchor="middle" fill="#374151">S${String(W[i] % 100).padStart(2, '0')}</text>`; }).join('')}<line x1="30" x2="630" y1="${160 - m / mxP * 140}" y2="${160 - m / mxP * 140}" stroke="#DC2626" stroke-dasharray="4 3"/><polyline fill="none" stroke="#B45309" stroke-width="2" points="${os.map((o, i) => (32 + i * bw + (bw - 8) / 2) + ',' + (160 - (o.pct || 0) / mxP * 140)).join(' ')}"/></svg>`;
+  const tag = v => `<span style="padding:1px 6px;border-radius:4px;background:${v == null || v >= 2 * m ? '#FEE2E2' : v >= m ? '#FEF3C7' : '#DCFCE7'}">${v == null ? 'sin venta' : (v * 100).toFixed(1) + '%'}</span>`;
+  const Q = v => 'Q' + Math.round(v).toLocaleString('es-GT');
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Devoluciones ${wkTxt(C.L)}</title><style>body{font:12px/1.4 Inter,system-ui,sans-serif;color:#111827;margin:24px}h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px}.k{display:flex;gap:10px;margin:12px 0}.k div{border:1px solid #E5E7EB;border-radius:8px;padding:8px 12px;flex:1}.k small{color:#6B7280;display:block}.k b{font-size:18px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #E5E7EB;padding:4px 6px;text-align:left}th{font-size:10px;text-transform:uppercase;color:#6B7280}.r{text-align:right}ul{margin:6px 0;padding-left:18px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media print{.no{display:none}}</style></head><body>
+  <button class="no" onclick="print()">Imprimir / guardar PDF</button>
+  <h1>Devoluciones contra venta · uso interno</h1><div style="color:#6B7280">${wkTxt(C.u4[0])} a ${wkTxt(C.L)} · meta &lt; ${(m * 100).toFixed(1)}% · ${[S.dv.formato, S.dv.canal, S.dv.clave, S.dv.tiendaQ].filter(Boolean).join(' · ') || 'todas las tiendas y claves'} · ${new Date().toLocaleDateString('es-GT')}</div>
+  <div class="k"><div><small>Devuelto</small><b>${C.hayQ ? Q(cur.q) : cur.dev + ' u'}</b><br>${cur.dev.toLocaleString('es-GT')} u</div><div><small>% de lo vendido</small><b>${cur.pct == null ? '—' : (cur.pct * 100).toFixed(1) + '%'}</b><br>${ant && ant.pct != null ? 'antes ' + (ant.pct * 100).toFixed(1) + '%' : ''}</div><div><small>Vendido</small><b>${cur.pos.toLocaleString('es-GT')}</b></div><div><small>Tiendas con devolución</small><b>${ts.length}</b></div></div>
+  <h2>Lo que hay que ver</h2><ul>${ins.map(x => '<li>' + x.t.replace(/<a[^>]*>|<\/a>/g, '') + '</li>').join('')}</ul>
+  <h2>Tendencia (barras ${C.hayQ ? 'Q' : 'unidades'}, línea %, rojo = meta)</h2>${svg}
+  <div class="cols"><div><h2>Por clave</h2><table><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr>${cls.map(x => `<tr><td>${esc(x.c)}</td><td class="r">${x.o.pos.toLocaleString('es-GT')}</td><td class="r">${x.o.dev.toLocaleString('es-GT')}</td><td class="r">${tag(x.o.pct)}</td><td class="r">${C.hayQ ? Q(x.o.q) : '—'}</td></tr>`).join('')}</table></div>
+  <div><h2>20 tiendas con más devolución</h2><table><tr><th>Tienda</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr>${ts.slice(0, 20).map(x => `<tr><td>${x.s} ${esc(x.t.name)}</td><td class="r">${x.o.dev}</td><td class="r">${tag(x.o.pct)}</td><td class="r">${C.hayQ ? Q(x.o.q) : '—'}</td></tr>`).join('')}</table></div></div>
+  <h2>Acciones marcadas</h2><table><tr><th>Tienda</th><th>Clave</th><th>Bajar envío</th><th>Ajuste FCST</th></tr>${Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); return `<tr><td>${s} ${esc((R.tiendas[s] || {}).name || '')}</td><td>${esc(c)}</td><td>${a.envio ? 'Sí' : ''}</td><td>${a.fcst ? 'Sí' : ''}</td></tr>`; }).join('') || '<tr><td colspan="4">Ninguna</td></tr>'}</table>
+  </body></html>`;
+  const w = window.open('', '_blank'); if (!w) { toast('El navegador bloqueó la ventana del reporte'); return; }
+  w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 400);
 }
 async function exportFcst() {
   if (!S.dir) return toast('Conecta la carpeta del proyecto.');
@@ -996,6 +1284,8 @@ function vParam() {
    <span>Y al menos (unidades/semana)</span>${inp('general.desvMinU')}
    <span>Días proyectados después de la próxima entrega</span>${inp('general.horizonteRojo')}
    <span>Devolución alta (% de la venta)</span>${inp('general.devAltaPct')}
+   <span>Meta de devolución (% de la venta)</span>${inp('general.devMeta')}
+   <span>Días objetivo de envío con devolución alta (Entregas a CEDI)</span>${inp('general.devDiasObj')}
    <span>Fill rate bajo: puntos bajo el objetivo</span>${inp('general.frBajoPts')}
    <span>Vida útil por defecto (días)</span>${inp('general.vidaUtil')}
    <span>Cancel date CEDI: días desde hoy</span>${inp('general.cancelCedi')}
@@ -1040,6 +1330,19 @@ function vParam() {
 
 /* ---------- eventos de la interfaz ---------- */
 document.addEventListener('click', async e => {
+  if (S.view === 'devol') {
+    const dt = e.target.closest('[data-dvtienda]'); if (dt && !e.target.closest('button,select,input')) { S.dv.tienda = +dt.dataset.dvtienda; S.dv.fclave = null; render(); window.scrollTo(0, 0); return; }
+    const dc = e.target.closest('[data-dvclave]'); if (dc && !e.target.closest('button,select,input')) { S.dv.fclave = dc.dataset.dvclave; S.dv.tienda = null; render(); window.scrollTo(0, 0); return; }
+    const da = e.target.closest('[data-act]'); const ac = da && da.dataset.act;
+    if (ac === 'dvModo') { S.dv.modo = da.dataset.v; render(); return; }
+    if (ac === 'dvLimpiar') { Object.assign(S.dv, { formato: '', canal: '', clave: '', tiendaQ: '' }); render(); return; }
+    if (ac === 'dvVolver') { S.dv.tienda = null; S.dv.fclave = null; render(); return; }
+    if (ac === 'dvAcc') { await dvToggleAcc(da.dataset.k, da.dataset.a); return; }
+    if (ac === 'dvSugerir') { await dvSugerir(); return; }
+    if (ac === 'dvAccLimpiar') { if (confirm('¿Quitar todas las acciones marcadas?')) { await dvAccGuardar({}); render(); } return; }
+    if (ac === 'dvExcel') { busy(true, 'Armando el reporte…'); try { await dvExcel(); } catch (er) { toast('Error al exportar: ' + er.message, 6000); } busy(false); return; }
+    if (ac === 'dvPrint') { dvPrint(); return; }
+  }
   const v = e.target.closest('[data-view]'); if (v) { S.view = v.dataset.view; render(); window.scrollTo(0, 0); return; }
   const det = e.target.closest('[data-det]'); if (det && !e.target.closest('input')) { S.detKey = det.dataset.det; S.view = 'detalle'; render(); window.scrollTo(0, 0); return; }
   const tk = e.target.closest('[data-track]'); if (tk) { S.trackOpen = S.trackOpen === tk.dataset.track ? null : tk.dataset.track; render(); return; }
@@ -1077,8 +1380,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.filt) { S.filt[el.dataset.filt] = el.type === 'checkbox' ? el.checked : el.value; S.page = 1; render(); return; }
   if (el.dataset.act === 'goto') { S.detKey = el.value; render(); return; }
-  if (el.dataset.act === 'devWeek') { S.devWeek = +el.value; render(); return; }
-  if (el.dataset.act === 'devClave') { S.devClave = el.value; render(); return; }
+  if (el.dataset.dv && el.dataset.dv !== 'tiendaQ') { S.dv[el.dataset.dv] = el.dataset.dv === 'sem' ? +el.value : el.value; render(); return; }
   if (el.dataset.act === 'cediDate') { S.ocCediDate = el.value; render(); return; }
   if (el.dataset.ocIncl) { const k = el.dataset.ocIncl, c = S.A.combos.find(x => x.key === k); if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = el.checked; else if (!el.checked) S.ocExtra = S.ocExtra.filter(x => x.key !== k); saveDraft(); render(); return; }
   if (el.dataset.ocQty) { (S.ocEdits[el.dataset.ocQty] || (S.ocEdits[el.dataset.ocQty] = {})).qty = Math.max(0, +el.value || 0); saveDraft(); render(); return; }
@@ -1101,7 +1403,7 @@ document.addEventListener('change', e => {
     if (el.dataset.p.startsWith('formato.')) render();
   }
 });
-document.addEventListener('input', e => { if (e.target.dataset.filt === 'q') { clearTimeout(S.qh); const el = e.target; S.qh = setTimeout(() => { S.filt.q = el.value; S.page = 1; render(); const n = document.querySelector('[data-filt=q]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); } });
+document.addEventListener('input', e => { if (e.target.dataset.dv === 'tiendaQ') { clearTimeout(S.dvh); const el = e.target; S.dvh = setTimeout(() => { S.dv.tiendaQ = el.value; S.dv.tienda = null; render(); const n = document.querySelector('[data-dv=tiendaQ]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); return; } if (e.target.dataset.filt === 'q') { clearTimeout(S.qh); const el = e.target; S.qh = setTimeout(() => { S.filt.q = el.value; S.page = 1; render(); const n = document.querySelector('[data-filt=q]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); } });
 
 /* ---------- app instalable ---------- */
 let installEvt = null;
