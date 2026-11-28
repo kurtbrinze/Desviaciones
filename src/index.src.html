@@ -230,7 +230,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
 .seg{display:inline-flex;border:1px solid var(--rz-elev-borde,#323741);border-radius:8px;overflow:hidden}.seg button{all:unset;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--rz-tx2,#9CA3AF)}.seg button.on{background:var(--rz-act,#262A32);color:var(--rz-tx,#F3F4F6);font-weight:600}
 .btn.sm{padding:4px 9px;font-size:12px}.btn.ghost.on{border-color:var(--rz-warn,#FBBF24);color:var(--rz-warn,#FBBF24)}
-[data-dvtienda],[data-dvclave]{cursor:pointer}
+[data-dvtienda],[data-dvclave],[data-dvlista]{cursor:pointer}.ins a[data-dvlista]{color:var(--rz-tx,#F3F4F6)}
 </style>
 </head>
 <body>
@@ -258,7 +258,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <script>/*__CORE__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.13';
+const VERSION = 'V.14';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -273,7 +273,7 @@ const S = {
   dir: null, frDir: null, params: Core.defaultParams(), data: null, A: null, view: 'resumen',
   filt: { canal: '', vendedor: '', formato: '', clave: '', estado: '', motivo: '', q: '', mant: false }, page: 1, sortKey: '',
   detKey: null, ocEdits: {}, ocExtra: [], fcEdits: {}, ocTab: '37', ocCediDate: '', paramTab: 'general', fcMot: null, trackOpen: null,
-  log: [], status: {}, solicitudes: [], track: [], cmpFreq: [], frSum: null, frWeek: null, chart: null, charts: [], itemsFuente: '', dv: { sem: null, formato: '', canal: '', clave: '', tiendaQ: '', modo: 'q', tienda: null, fclave: null }
+  log: [], status: {}, solicitudes: [], track: [], cmpFreq: [], frSum: null, frWeek: null, chart: null, charts: [], itemsFuente: '', dv: { sem: null, formato: '', canal: '', clave: '', tiendaQ: '', modo: 'q', tienda: null, fclave: null, lista: null }
 };
 try { const d = JSON.parse(localStorage.getItem('ad_borrador') || '{}'); S.ocEdits = d.ocEdits || {}; S.ocExtra = d.ocExtra || []; S.fcEdits = d.fcEdits || {}; } catch (e) { }
 const saveDraft = () => { try { localStorage.setItem('ad_borrador', JSON.stringify({ ocEdits: S.ocEdits, ocExtra: S.ocExtra, fcEdits: S.fcEdits })); } catch (e) { } };
@@ -996,24 +996,34 @@ function dvPorClave(R, list, Ls) {
   return Object.entries(g).map(([c, l]) => ({ c, l, o: dvSum(R, l, Ls) }));
 }
 /* Conclusiones de la semana, en texto. */
+let DVL = {}, DVN = 0;
 function dvInsights(R, C) {
+  DVL = {};
   const out = [], m = dvMeta();
   const cur = dvSum(R, C.list, C.u4), ant = C.p4.length ? dvSum(R, C.list, C.p4) : null;
   if (cur.pct != null) out.push({ t: `La devolución de las últimas ${C.u4.length} semanas es <b>${pct(cur.pct, 1)}</b> de lo vendido${ant && ant.pct != null ? ` (antes ${pct(ant.pct, 1)})` : ''}, ${cur.pct > m ? '<b>sobre</b>' : 'bajo'} la meta de ${pct(m, 1)}${C.hayQ ? ` · ${dvQ(cur.q)}` : ''}.`, k: cur.pct > m ? 'mal' : 'bien' });
   const cl = dvPorClave(R, C.list, C.u4).map(x => ({ ...x, a: C.p4.length ? dvSum(R, x.l, C.p4) : null }));
   const sube = cl.filter(x => x.a && x.a.pct != null && x.o.pct != null && x.o.pct > m && x.o.pct >= x.a.pct * 1.25 && x.o.dev >= 20).sort((a, b) => (b.o.pct - b.a.pct) - (a.o.pct - a.a.pct))[0];
-  if (sube) { const ts = dvPorTienda(R, sube.l, C.u4).sort((a, b) => b.o.dev - a.o.dev); const top3 = ts.slice(0, 3).reduce((a, x) => a + x.o.dev, 0); out.push({ t: `<a data-dvclave="${esc(sube.c)}">${esc(sube.c)}</a> subió de ${pct(sube.a.pct, 1)} a <b>${pct(sube.o.pct, 1)}</b>; ${Math.round(top3 / (sube.o.dev || 1) * 100)}% viene de 3 tiendas (${ts.slice(0, 3).map(x => esc(x.t.name || x.s)).join(', ')}).`, k: 'mal' }); }
+  /* Cada grupo de tiendas que se menciona se puede abrir como lista (DVL) y cada tienda como ficha. */
+  const lista = (titulo, xs, clave) => { const id = 'l' + (++DVN); DVL[id] = { titulo, ids: xs.map(x => x.s), clave: clave || null }; return id; };
+  const nombres = (xs, n) => xs.slice(0, n).map(x => `<a data-dvtienda="${x.s}">${esc(x.t.name || x.s)}</a>`).join(', ');
+  const mas = (xs, n, id) => xs.length > n ? ` y <a data-dvlista="${id}">${xs.length - n} más</a>` : '';
+  if (sube) {
+    const tsC = dvPorTienda(R, sube.l, C.u4).filter(x => x.o.dev > 0).sort((a, b) => b.o.dev - a.o.dev); const top3 = tsC.slice(0, 3).reduce((a, x) => a + x.o.dev, 0);
+    const id = lista(`Tiendas que devuelven ${sube.c}`, tsC, sube.c);
+    out.push({ t: `<a data-dvclave="${esc(sube.c)}">${esc(sube.c)}</a> subió de ${pct(sube.a.pct, 1)} a <b>${pct(sube.o.pct, 1)}</b>; ${Math.round(top3 / (sube.o.dev || 1) * 100)}% viene de 3 tiendas (${nombres(tsC, 3)}) · <a data-dvlista="${id}">ver las ${tsC.length} tiendas que la devuelven</a>.`, k: 'mal' });
+  }
   const ts = dvPorTienda(R, C.list, C.u4);
   const sobre = ts.filter(x => x.o.dev > x.o.pos).sort((a, b) => b.o.dev - a.o.dev);
-  if (sobre.length) out.push({ t: `<b>${sobre.length}</b> tienda(s) devuelven más de lo que venden: ${sobre.slice(0, 4).map(x => `<a data-dvtienda="${x.s}">${esc(x.t.name || x.s)}</a>`).join(', ')}${sobre.length > 4 ? '…' : ''}.`, k: 'mal' });
+  if (sobre.length) { const id = lista('Tiendas que devuelven más de lo que venden', sobre); out.push({ t: `<a data-dvlista="${id}"><b>${sobre.length}</b> tienda(s)</a> devuelven más de lo que venden: ${nombres(sobre, 6)}${mas(sobre, 6, id)}.`, k: 'mal' }); }
   const conQ = ts.filter(x => dvVal(x.o, C.hayQ) > 0).sort((a, b) => dvVal(b.o, C.hayQ) - dvVal(a.o, C.hayQ));
   const tot = conQ.reduce((a, x) => a + dvVal(x.o, C.hayQ), 0); let acc = 0, n80 = 0; for (const x of conQ) { acc += dvVal(x.o, C.hayQ); n80++; if (acc >= tot * 0.8) break; }
-  if (conQ.length) out.push({ t: `<b>${n80}</b> de ${conQ.length} tiendas con devolución explican el 80% ${C.hayQ ? 'del costo' : 'de lo devuelto'}.`, k: 'info' });
+  if (conQ.length) { const id80 = lista(`Tiendas que explican el 80% ${C.hayQ ? 'del costo' : 'de lo devuelto'}`, conQ.slice(0, n80)), idT = lista('Tiendas con devolución', conQ); out.push({ t: `<a data-dvlista="${id80}"><b>${n80}</b> tiendas</a> de <a data-dvlista="${idT}">${conQ.length} con devolución</a> explican el 80% ${C.hayQ ? 'del costo' : 'de lo devuelto'}.`, k: 'info' }); }
   const fmtos = {}; ts.forEach(x => { const f = fmtos[x.t.formato] || (fmtos[x.t.formato] = { pos: 0, dev: 0 }); f.pos += x.o.pos; f.dev += x.o.dev; });
   const peor = Object.entries(fmtos).filter(([, v]) => v.pos > 0).sort((a, b) => b[1].dev / b[1].pos - a[1].dev / a[1].pos)[0];
-  if (peor && Object.keys(fmtos).length > 1) out.push({ t: `El formato con más devolución es <b>${esc(peor[0])}</b>: ${pct(peor[1].dev / peor[1].pos, 1)}.`, k: 'info' });
-  const cronicas = ts.filter(x => { const ws = C.u4.map(L => dvSum(R, x.l, [L])); return ws.length >= 3 && ws.every(o => o.pct == null || o.pct >= 2 * m); });
-  if (cronicas.length) out.push({ t: `<b>${cronicas.length}</b> tienda(s) llevan ${C.u4.length} semanas seguidas sobre el doble de la meta: ${cronicas.slice(0, 4).map(x => `<a data-dvtienda="${x.s}">${esc(x.t.name || x.s)}</a>`).join(', ')}${cronicas.length > 4 ? '…' : ''}.`, k: 'mal' });
+  if (peor && Object.keys(fmtos).length > 1) { const xs = ts.filter(x => x.t.formato === peor[0] && x.o.dev > 0).sort((a, b) => dvVal(b.o, C.hayQ) - dvVal(a.o, C.hayQ)); const id = lista(`Tiendas ${peor[0]} con devolución`, xs); out.push({ t: `El formato con más devolución es <b>${esc(peor[0])}</b>: ${pct(peor[1].dev / peor[1].pos, 1)} · <a data-dvlista="${id}">ver sus ${xs.length} tiendas con devolución</a>.`, k: 'info' }); }
+  const cronicas = ts.filter(x => { const ws = C.u4.map(L => dvSum(R, x.l, [L])); return ws.length >= 3 && ws.every(o => o.pct == null || o.pct >= 2 * m); }).sort((a, b) => dvVal(b.o, C.hayQ) - dvVal(a.o, C.hayQ));
+  if (cronicas.length) { const id = lista(`Tiendas con ${C.u4.length} semanas seguidas sobre el doble de la meta`, cronicas); out.push({ t: `<a data-dvlista="${id}"><b>${cronicas.length}</b> tienda(s)</a> llevan ${C.u4.length} semanas seguidas sobre el doble de la meta: ${nombres(cronicas, 6)}${mas(cronicas, 6, id)}.`, k: 'mal' }); }
   return out;
 }
 function dvFiltros(R) {
@@ -1055,6 +1065,7 @@ function vDevol() {
   const R = devolDatos();
   if (!R) return `<div><div class="eyebrow">Venta Semanal y Devoluciones de Retail Link</div><h1>Devoluciones</h1></div><div class="card pad">Todavía no hay una semana con Venta Semanal y Devoluciones juntas. Súbelas en <b>Documentos</b> del Centro (o ponlas en las carpetas Venta Semanal y Devoluciones) y toca Actualizar, o importa la historia de tus DB anuales en <a data-view="carga">Carga de datos</a>.</div>`;
   if (S.dv.tienda && R.tiendas[S.dv.tienda]) return vDevolTienda(R);
+  if (S.dv.lista) return vDevolLista(R);
   if (S.dv.fclave && R.claves.includes(S.dv.fclave)) return vDevolClave(R);
   const C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
   const ins = dvInsights(R, C);
@@ -1089,6 +1100,26 @@ function vDevol() {
   <div class="tw"><table><thead><tr><th>Tienda</th><th>Clave</th><th class="r">% 4 sem</th><th class="r">Devuelto</th><th class="r">Q</th><th>Desde</th><th>Acciones</th></tr></thead><tbody>
   ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? new Date(a.desde).toLocaleDateString('es-GT') : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
 }
+function vDevolLista(R) {
+  const Lr = S.dv.lista, C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
+  const filas = Lr.ids.map(s0 => {
+    const l = R.recs.filter(r => String(r.s) === String(s0) && (!Lr.clave || r.clave === Lr.clave) && (!S.dv.canal || r.canal === S.dv.canal));
+    const o = dvSum(R, l, C.u4), s1 = dvSum(R, l, [C.L]);
+    const peor = dvPorClave(R, l, C.u4).filter(x => x.o.dev > 0).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ))[0];
+    return { s: s0, t: R.tiendas[s0] || { name: '', formato: '' }, l, o, s1, peor };
+  });
+  const tot = dvSum(R, filas.flatMap(x => x.l), C.u4);
+  return `
+  <div class="between"><div><div class="eyebrow"><a data-act="dvVolver">Devoluciones</a> › Lista · ${C.u4.length} semanas: ${wkTxt(C.u4[0])} a ${wkTxt(C.L)}${Lr.clave ? ' · solo ' + esc(Lr.clave) : ''}</div><h1>${esc(Lr.titulo)}</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="dvVolver">← Volver al panorama</button></div></div>
+  <div class="kpis">
+   <div class="card kpi"><div class="l">Tiendas</div><div class="v">${filas.length}</div><div class="s">toca una para ver su detalle por item</div></div>
+   <div class="card kpi"><div class="l">Devuelto</div><div class="v">${enQ ? dvQ(tot.q) : fmt(tot.dev) + ' u'}</div><div class="s">${enQ ? fmt(tot.dev) + ' u' : (C.hayQ ? dvQ(tot.q) : '')}</div></div>
+   <div class="card kpi"><div class="l">% de lo vendido</div><div class="v">${dvPctTxt(tot.pct)}</div><div class="s">meta &lt; ${pct(dvMeta(), 1)}</div></div>
+  </div>
+  <section class="card"><div class="tw"><table><thead><tr><th>#</th><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th class="r">% ${wkTxt(C.L)}</th><th>8 semanas</th><th>Clave que más pesa</th><th class="r">Días inv.</th></tr></thead><tbody>
+  ${filas.map((x, i) => { const vd = x.s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td class="muted">${i + 1}</td><td>${x.s} ${esc(x.t.name)}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td class="r">${x.s1.pos || x.s1.dev ? dvPctTxt(x.s1.pct) : ''}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${x.peor ? `<b>${esc(x.peor.c)}</b> <span class="muted small">${enQ ? dvQ(x.peor.o.q) : fmt(x.peor.o.dev) + ' u'} · ${dvPctTxt(x.peor.o.pct)}</span>` : ''}</td><td class="r">${vd > 0 ? fmt(x.s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div></section>`;
+}
 function vDevolTienda(R) {
   const s = S.dv.tienda, t = R.tiendas[s], C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
   const list = R.recs.filter(r => String(r.s) === String(s) && (!S.dv.canal || r.canal === S.dv.canal));
@@ -1096,8 +1127,9 @@ function vDevolTienda(R) {
   const filas = list.map(r => ({ r, s1: dvSum(R, [r], [C.L]), o: dvSum(R, [r], C.u4) })).filter(x => x.o.pos || x.o.dev).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
   const it = c => S.params.items[c] || {};
   return `
-  <div class="between"><div><div class="eyebrow"><a data-act="dvVolver">Devoluciones</a> › Tienda · ${esc(t.formato)}</div><h1>${s} ${esc(t.name)}</h1></div>
-  <div class="chips"><button class="btn ghost" data-act="dvVolver">← Volver al panorama</button></div></div>
+  ${(() => { const Lr = S.dv.lista, i = Lr ? Lr.ids.map(String).indexOf(String(s)) : -1;
+    return `<div class="between"><div><div class="eyebrow"><a data-act="dvInicio">Devoluciones</a>${Lr ? ` › <a data-act="dvVolver">${esc(Lr.titulo)}</a>${i >= 0 ? ' · ' + (i + 1) + ' de ' + Lr.ids.length : ''}` : ''} › Tienda · ${esc(t.formato)}</div><h1>${s} ${esc(t.name)}</h1></div>
+    <div class="chips">${Lr && i >= 0 ? `<button class="btn ghost" data-act="dvNav" data-d="-1" ${i ? '' : 'disabled'}>‹ Anterior</button><button class="btn ghost" data-act="dvNav" data-d="1" ${i < Lr.ids.length - 1 ? '' : 'disabled'}>Siguiente ›</button>` : ''}<button class="btn ghost" data-act="dvVolver">← ${Lr ? 'Volver a la lista' : 'Volver al panorama'}</button></div></div>`; })()}
   ${dvFiltros(R)}
   ${dvKpis(R, C, list, '', true)}
   <section class="card pad"><h2>Tendencia semanal de la tienda</h2><div style="height:220px;margin-top:8px"><canvas id="dvTend" aria-label="Devolución por semana de la tienda"></canvas></div></section>
@@ -1387,11 +1419,14 @@ function vParam() {
 document.addEventListener('click', async e => {
   if (S.view === 'devol') {
     const dt = e.target.closest('[data-dvtienda]'); if (dt && !e.target.closest('button,select,input')) { S.dv.tienda = +dt.dataset.dvtienda; S.dv.fclave = null; render(); window.scrollTo(0, 0); return; }
-    const dc = e.target.closest('[data-dvclave]'); if (dc && !e.target.closest('button,select,input')) { S.dv.fclave = dc.dataset.dvclave; S.dv.tienda = null; render(); window.scrollTo(0, 0); return; }
+    const dc = e.target.closest('[data-dvclave]'); if (dc && !e.target.closest('button,select,input')) { S.dv.fclave = dc.dataset.dvclave; S.dv.tienda = null; S.dv.lista = null; render(); window.scrollTo(0, 0); return; }
     const da = e.target.closest('[data-act]'); const ac = da && da.dataset.act;
     if (ac === 'dvModo') { S.dv.modo = da.dataset.v; render(); return; }
     if (ac === 'dvLimpiar') { Object.assign(S.dv, { formato: '', canal: '', clave: '', tiendaQ: '' }); render(); return; }
-    if (ac === 'dvVolver') { S.dv.tienda = null; S.dv.fclave = null; render(); return; }
+    const dl = e.target.closest('[data-dvlista]'); if (dl && DVL[dl.dataset.dvlista]) { S.dv.lista = DVL[dl.dataset.dvlista]; S.dv.tienda = null; S.dv.fclave = null; render(); window.scrollTo(0, 0); return; }
+    if (ac === 'dvVolver') { if (S.dv.tienda && S.dv.lista) S.dv.tienda = null; else { S.dv.tienda = null; S.dv.fclave = null; S.dv.lista = null; } render(); window.scrollTo(0, 0); return; }
+    if (ac === 'dvInicio') { S.dv.tienda = null; S.dv.fclave = null; S.dv.lista = null; render(); window.scrollTo(0, 0); return; }
+    if (ac === 'dvNav') { const Lr = S.dv.lista; if (Lr) { const i = Lr.ids.map(String).indexOf(String(S.dv.tienda)) + (+da.dataset.d); if (Lr.ids[i] != null) { S.dv.tienda = +Lr.ids[i]; render(); window.scrollTo(0, 0); } } return; }
     if (ac === 'dvAcc') { await dvToggleAcc(da.dataset.k, da.dataset.a); return; }
     if (ac === 'dvSugerir') { await dvSugerir(); return; }
     if (ac === 'dvAccLimpiar') { if (confirm('¿Quitar todas las acciones marcadas?')) { await dvAccGuardar({}); render(); } return; }
