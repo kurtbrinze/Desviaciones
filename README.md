@@ -44,3 +44,13 @@ CID, EAN, activo) vienen de la tabla única **Item NBR** de Documentos (`rz.item
 `Crudos/Tablas/Item_NBR.json`). El ITEM_Data del Excel YF ya no se usa para items (solo
 STR_Data para tiendas). En Parámetros → Items solo se editan vida útil, VNPK, vendor CD y
 código/descripción de OC. Fuera del centro, sin la tabla, se usa el Excel YF como antes.
+
+## Devoluciones (V.12)
+Panorama (conclusiones automáticas, indicadores contra la meta < 3.5%, tendencia de 12 semanas,
+Pareto por tienda, venta contra devolución por tienda, mapa de calor tienda × clave, por clave y
+por tienda), ficha de tienda (detalle por item en unidades y quetzales, días de inventario, semana
+por semana) y ficha de clave. Filtros: semana, formato, canal, clave, tienda; Q o unidades.
+Acciones por tienda + clave en `rz.devAcciones` y `_datos/devol_acciones.json`: «Bajar envío» lo
+usa Entregas a CEDI (Sugerido envío) con `devDiasObj` días objetivo; «Ajuste FCST» mete la
+combinación en Ajuste FCST con base = venta menos lo devuelto. Reporte en Excel (también en
+Devoluciones/Reportes) y para imprimir. Parámetros: devMeta, devDiasObj.

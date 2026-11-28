@@ -89,7 +89,7 @@ Core.defaultParams = function () {
     general: {
       frObj: { 37: 95, 33: 95 }, diasInv: { 37: 4, 33: 5 }, leadTime: { 37: 1, 33: 3 },
       diasSeguridad: { 37: 1, 33: 1 }, sesgoSemanas: 3, desvMinPct: 20, desvMinU: 5,
-      vidaUtil: 21, horizonteRojo: 7, devAltaPct: 10, frBajoPts: 10, diasFallback: [1, 4],
+      vidaUtil: 21, horizonteRojo: 7, devAltaPct: 10, devMeta: 3.5, devDiasObj: 7, frBajoPts: 10, diasFallback: [1, 4],
       cancelCedi: 4, seguimientoDias: 4
     },
     fyOverrides: {},
