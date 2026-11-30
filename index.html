@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.17';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.18';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -445,7 +445,7 @@ Core.defaultParams = function () {
     items: {},   // clave -> {...}
     stores: {},  // tienda -> overrides {offset, estado, type, vigencia}
     formato: { font: 'Calibri', size: 12, header: '4F81BD', headerFont: 'FFFFFF', band: 'D9D9D9' },
-    vendor: { vndl1: '240502', nombreDirecta: 'PANIFICADORA AMERICANA', nombreCedi: 'PANIFICADORA AMERICANA S A', base9: '24050281' }
+    vendor: { vndl1: '240502', nombreDirecta: 'PANIFICADORA AMERICANA', nombreCedi: 'PANIFICADORA AMERICANA S A', base9: '24050281', resurtidor: '', tipoCambio: 7.7, topeNegativo: 20 }
   };
 };
 /* clasificación de un PO Event */
@@ -1034,7 +1034,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Core; else
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.17';
+const VERSION = 'V.2026.18';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1621,8 +1621,8 @@ function vFcst() {
   const act = L.filter(l => l.incl);
   const up = c => Object.fromEntries(c.uplifts.map(u => [u.L, u.pct]));
   return `
-  <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? new Date(S.status.fcst[S.status.fcst.length - 1]).toLocaleDateString('es-GT') : '—'} · formato provisional hasta recibir el de Walmart</div><h1>Ajuste de FCST</h1></div>
-  <div class="chips"><button class="btn" data-act="fcExport">Exportar ${act.length} combinaciones</button></div></div>
+  <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? new Date(S.status.fcst[S.status.fcst.length - 1]).toLocaleDateString('es-GT') : '—'} · formato Sugerido de ajuste GT de Walmart</div><h1>Ajuste de FCST</h1></div>
+  <div class="chips"><button class="btn ghost" data-act="fcExport" title="Lista simple por semana">Lista simple</button><button class="btn" data-act="fcExportWM">Sugerido de ajuste Walmart · ${act.length} combinaciones</button></div></div>
   ${filterBar(true)}
   <section class="card pad"><div class="between" style="align-items:center"><h2>Motivos a incluir</h2><span class="chips"><button class="btn ghost" data-act="fcMotAll">Todos</button><button class="btn ghost" data-act="fcMotNone">Ninguno</button></span></div>
    <div class="chips" style="margin-top:12px">${mots.map(([m, n]) => `<label class="chip" style="cursor:pointer;${!S.fcMot || S.fcMot.includes(m) ? 'background:#262A32;color:var(--tx)' : ''}"><input type="checkbox" data-fc-mot="${esc(m)}" ${!S.fcMot || S.fcMot.includes(m) ? 'checked' : ''}> ${esc(m)} · ${n}</label>`).join('') || '<span class="muted small">Sin combinaciones con ajuste sugerido.</span>'}</div>
@@ -2113,6 +2113,74 @@ async function exportFcst() {
   await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
   toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + L.length + ' combinaciones', 6000);
 }
+/* Sugerido de ajuste en el formato que pide Walmart (Sugerido_de_ajuste_GT.xlsx):
+   «Plantilla CARGA» = lifts positivos en unidades (NUMBER); «LIFT NEGATIVO CARGA» = bajas en % (PERCENT,
+   con tope); «Resumen» por semana; «CALCULO» con la base de cada combinación. 5 semanas siguientes. */
+function fcCostoQ() {
+  /* costo unitario a Walmart (sin IVA) por item: la OC más reciente; si no, el precio del crudo semanal ÷ 1.12 */
+  const out = {};
+  try { const o = JSON.parse(localStorage.getItem('rz.ocWM.D') || '{}').ocs || {}; Object.values(o).sort((a, b) => (a.cancel || '') < (b.cancel || '') ? -1 : 1).forEach(x => (x.lineas || []).forEach(([it, , c]) => { if (c) out['i' + (+it)] = c; })); } catch (e) { }
+  const pw = preciosWM(); if (pw && pw.precios) for (const [c, p] of Object.entries(pw.precios)) out['c' + c] = Math.round(p / 1.12 * 10000) / 10000;
+  return out;
+}
+async function exportFcstWM() {
+  if (!S.dir) return toast('Conecta la carpeta del proyecto.');
+  const L = fcVisible().L.filter(l => l.incl); if (!L.length) return toast('No hay combinaciones marcadas con esos motivos.');
+  const V = S.params.vendor || {}, tc = +V.tipoCambio || 7.7, tope = Math.abs(+V.topeNegativo || 20), res = V.resurtidor || '';
+  const W = S.A.fcstWeeks.filter(w => w > S.A.week).slice(0, 5); if (!W.length) return toast('El FCST no trae semanas siguientes.');
+  const wk = w => 'WK' + String(w % 100).padStart(2, '0');
+  const CQ = fcCostoQ(), pos = [], neg = [], calc = [];
+  const VN = {}; ((S.data && S.data.dss && S.data.dss.rows) || []).forEach(r => { if (r.vnpk) VN[r.s + '|' + r.i] = r.vnpk; });
+  for (const l of L) {
+    const c = l.c, it = S.params.items[c.clave] || {}, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
+    const uxe = VN[c.s + '|' + c.item] || c.vnpk || 1, cq = CQ['i' + c.item] || CQ['c' + c.clave] || 0, cu = Math.round(cq / tc * 1000000) / 1000000;
+    const P = [], N = [], NU = [], fin = [];
+    for (const w of W) {
+      const f = c.fcstW[w], s = Math.round(l.base * (1 + (u[w] || 0)));
+      fin.push(s);
+      if (f == null) { P.push(0); N.push(0); NU.push(0); continue; }
+      const d = s - f;
+      P.push(d > 0 ? Math.round(d) : 0);
+      const p = d < 0 && f > 0 ? Math.max(-tope, d / f * 100) : 0;
+      N.push(Math.round(p * 100) / 100); NU.push(Math.round(f * p / 100));
+    }
+    const base = [res, it.cid || '', 'STORE', c.s, null];
+    if (P.some(v => v > 0)) {
+      const tot = P.reduce((a, b) => a + b, 0);
+      pos.push([...base, 'NUMBER', ...P, tot, Math.round(tot / uxe * 100) / 100, c.s, c.name, uxe, cu, ...P.map(v => Math.round(v * cu * 100) / 100), ...P.map(v => Math.round(v / uxe * 100) / 100), ...P.map(v => v > 0.1 ? 1 : 0)]);
+    }
+    if (N.some(v => v < 0)) {
+      const tot = NU.reduce((a, b) => a + b, 0), cajas = Math.round(tot / uxe * 100) / 100, pc = Math.round(cu * uxe * 1000000) / 1000000;
+      neg.push([it.cid || '', 'STORE', c.s, null, 'PERCENT', ...N, ...NU, tot, cajas, c.s, c.name, pc, Math.round(cajas * pc * 100) / 100]);
+    }
+    calc.push([res, c.canal, c.s, c.name, c.item, it.cid || '', c.clave, c.desc, uxe, ...c.hist.map(h => h.pos), c.oh, c.it, c.iw, c.oo, ...W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), l.base, ...fin, c.motivo, cq || null, cu || null]);
+  }
+  const F = S.params.formato, hx = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
+  const hoja = (nombre, filasCab, filas) => {
+    const ws = wb.addWorksheet(nombre); filasCab.forEach(r => ws.addRow(r)); filas.forEach(r => ws.addRow(r));
+    const hr = ws.getRow(filasCab.length); hr.font = { bold: true, color: { argb: hx(F.headerFont) }, name: F.font }; hr.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hx(F.header) } };
+    filasCab[filasCab.length - 1].forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(9, String(h == null ? '' : h).length + 2); });
+    ws.views = [{ state: 'frozen', ySplit: filasCab.length }]; return ws;
+  };
+  hoja('Plantilla CARGA', [['Resurtidor', 'CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(w => 'Lift ' + wk(w)), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'UXE', 'Costo US$', ...W.map((w, i) => 'MONTO $ WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Cajas WK ' + String(i + 1).padStart(2, '0')), ...W.map((w, i) => 'Combinaciones WM' + String(i + 1).padStart(2, '0'))]], pos);
+  const nW = W.length, cabN = new Array(5 + nW * 2 + 6).fill(null); cabN[5] = 'LIFT'; cabN[5 + nW] = 'UNIDADES';
+  hoja('LIFT NEGATIVO CARGA', [cabN, ['CID', 'GRANULARITY', 'ID', 'PROMOTION_NAME', 'ADJUSTMENT_TYPE', ...W.map(wk), ...W.map(wk), 'TOTAL LIFT', 'TOTAL CAJAS', 'TIENDA', 'NOMBRE TIENDA', 'PRECIO CAJA $', 'MONTO $']], neg);
+  const resu = W.map((w, i) => {
+    const p = pos.filter(r => r[6 + i] > 0), n = neg.filter(r => r[5 + i] < 0);
+    const off = 6 + nW + 6;   // primera columna de MONTO $ en Plantilla CARGA
+    return ['WK ' + String(w % 100).padStart(2, '0') + ' (' + w + ')', p.length, Math.round(p.reduce((a, r) => a + r[off + nW + i], 0) * 100) / 100, Math.round(p.reduce((a, r) => a + r[off + i], 0) * 100) / 100,
+      n.length, n.reduce((a, r) => a + r[5 + nW + i], 0)];
+  });
+  hoja('Resumen', [['Semana', 'Combinaciones lift +', 'Cajas lift +', 'Monto US$ lift +', 'Combinaciones lift −', 'Unidades lift −']], resu);
+  const nh = L[0] ? L[0].c.hist.length : 0;
+  hoja('CALCULO', [['Resurtidor', 'Canal', 'Tienda', 'Nombre', 'Item', 'CID', 'Clave', 'Descripción', 'UXE', ...(L[0] ? L[0].c.hist.map(h => 'VTA ' + h.label) : []), 'OH', 'IT', 'IW', 'OO', ...W.map(w => 'FCST ' + w), 'Base semanal', ...W.map(w => 'FCST FINAL ' + w), 'Motivo', 'Costo Q', 'Costo US$']], calc);
+  const buf = await wb.xlsx.writeBuffer();
+  const name = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + name, buf);
+  const sinCosto = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
+  toast('Guardado en Ajuste FCST\\Solicitudes\\' + name + ' · ' + pos.length + ' con lift positivo, ' + neg.length + ' con baja' + (sinCosto ? ' · ' + sinCosto + ' sin costo (sube el crudo semanal de bodega o las OC en Documentos)' : ''), 8000);
+}
 /* ---------- Carga de datos ---------- */
 function vCarga() {
   const st = S.status, ov = S.params.fyOverrides;
@@ -2171,7 +2239,8 @@ function vParam() {
    <span>Fill rate bajo: puntos bajo el objetivo</span>${inp('general.frBajoPts')}
    <span>Vida útil por defecto (días)</span>${inp('general.vidaUtil')}
    <span>Cancel date CEDI: días desde hoy</span>${inp('general.cancelCedi')}
-   <span>Seguimiento OC: días de tolerancia después del cancel solicitado</span>${inp('general.seguimientoDias')}</div></section></div>`;
+   <span>Seguimiento OC: días de tolerancia después del cancel solicitado</span>${inp('general.seguimientoDias')}
+   <span>OC Walmart: % arriba o abajo de la venta del ciclo para marcarla</span>${inp('general.ocTolPct')}</div></section></div>`;
   if (t === 'items') { const nbr = S.itemsFuente === 'nbr'; const it = Object.values(P.items).filter(x => !nbr || x.itemD || x.itemC).sort((a, b) => a.clave.localeCompare(b.clave));
     body = `<section class="card"><div class="between pad" style="align-items:center"><h2>Items</h2>${nbr ? '<span class="small muted">Claves, items, descripción y activo vienen de la tabla única <b>Item NBR</b> (Centro → Documentos → Items Walmart). Aquí solo se editan los datos propios de Desviaciones.</span>' : '<button class="btn ghost" data-act="addItem">Agregar item</button>'}</div><div class="tw"><table><thead><tr><th>Clave</th><th>Descripción</th><th>CID</th><th>Item Directo</th><th>Item CD</th><th>Vendor CD</th><th>Código OC Directa</th><th>Descripción OC Directa</th><th>Vida útil</th><th>VNPK</th><th>Activo</th><th></th></tr></thead><tbody>
     ${it.map(x => { const b = 'items.' + x.clave + '.'; const ti = (f, w) => `<input type="text" data-p="${b + f}" data-txt="1" value="${esc(x[f] == null ? '' : x[f])}" style="width:${w}px">`; const nu = (f, w) => `<input type="number" data-p="${b + f}" value="${esc(x[f] == null ? '' : x[f])}" style="width:${w}px">`;
@@ -2197,7 +2266,12 @@ function vParam() {
    <span>VNDL1 (Directas)</span><input type="text" data-p="vendor.vndl1" data-txt="1" value="${esc(P.vendor.vndl1)}">
    <span>Nombre en formato Directas</span><input type="text" data-p="vendor.nombreDirecta" data-txt="1" value="${esc(P.vendor.nombreDirecta)}">
    <span>Nombre en formato CEDI</span><input type="text" data-p="vendor.nombreCedi" data-txt="1" value="${esc(P.vendor.nombreCedi)}">
-   <span>Base del vendor de 9 dígitos (+ secuencia)</span><input type="text" data-p="vendor.base9" data-txt="1" value="${esc(P.vendor.base9)}"></div></section>`;
+   <span>Base del vendor de 9 dígitos (+ secuencia)</span><input type="text" data-p="vendor.base9" data-txt="1" value="${esc(P.vendor.base9)}"></div>
+   <h2 style="margin:22px 0 14px">Sugerido de ajuste de FCST (formato Walmart)</h2><div class="grid1" style="grid-template-columns:1fr 260px">
+   <span>Resurtidor de Walmart (columna Resurtidor)</span><input type="text" data-p="vendor.resurtidor" data-txt="1" value="${esc(P.vendor.resurtidor || '')}">
+   <span>Tipo de cambio (Q por US$) para Costo US$</span><input type="number" step="any" data-p="vendor.tipoCambio" value="${esc(P.vendor.tipoCambio || 7.7)}">
+   <span>Tope de baja por semana (%)</span><input type="number" step="any" data-p="vendor.topeNegativo" value="${esc(P.vendor.topeNegativo || 20)}"></div>
+   <div class="small muted" style="margin-top:10px">Costo = costo de la OC de Walmart más reciente del item (Documentos); si no hay, precio del crudo semanal de bodega sin IVA. UXE = VNPK del RTL.</div></section>`;
   if (t === 'excel') { const F = P.formato, col = (k, l) => `<span>${l}</span><input type="color" data-p="formato.${k}" data-txt="1" data-hex="1" value="#${esc(F[k])}" style="width:100%;height:36px;padding:2px">`;
     body = `<div class="row"><section class="card pad" style="flex:1 1 360px;max-width:520px"><h2 style="margin-bottom:6px">Formato de los reportes de Excel</h2><div class="small muted" style="margin-bottom:14px">Se aplica a OC Directas, OC CEDI y Ajuste FCST. Basado en tu primera solicitud de OC manual.</div>
     <div class="grid1" style="grid-template-columns:1fr 160px"><span>Fuente</span><input type="text" data-p="formato.font" data-txt="1" value="${esc(F.font)}">
@@ -2396,6 +2470,7 @@ document.addEventListener('click', async e => {
   if (act === 'fcToggle') { const k = a.dataset.k, e2 = S.fcEdits[k] || (S.fcEdits[k] = {}); e2.incl = e2.incl === false; saveDraft(); render(); return; }
   if (act === 'ocReset') { if (confirm('Quitar todos los cambios manuales de las OC?')) { S.ocEdits = {}; S.ocExtra = []; saveDraft(); render(); } return; }
   if (act === 'ocExport') { busy(true, 'Exportando…'); try { await exportOC(); } catch (er) { toast('Error al exportar: ' + er.message, 6000); } busy(false); return; }
+  if (act === 'fcExportWM') { busy(true, 'Armando el sugerido de ajuste…'); try { await exportFcstWM(); } catch (er) { toast('Error al exportar: ' + er.message, 6000); } busy(false); return; }
   if (act === 'fcExport') { busy(true, 'Exportando…'); try { await exportFcst(); } catch (er) { toast('Error al exportar: ' + er.message, 6000); } busy(false); return; }
   if (act === 'saveParams') { busy(true, 'Recalculando…'); await saveParams(false); busy(false); return; }
   if (act === 'addItem') { const k = (prompt('Clave del nuevo item (ej. 5HM4):') || '').trim().toUpperCase(); if (!k) return; if (S.params.items[k]) return toast('Esa clave ya existe'); S.params.items[k] = { clave: k, cid: null, ean: '', desc: '', itemD: null, itemC: null, seqC: null, codigoOC: k.replace(/^\d+(?=[A-Z])/, ''), descOC: '', vida: null, vnpk: 1, activo: true }; render(); return; }
