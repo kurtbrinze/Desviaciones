@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.15';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.16';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -976,7 +976,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Core; else
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.15';
+const VERSION = 'V.2026.16';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1187,6 +1187,7 @@ async function actualizar(force) {
     const hist = await readJSON(datos, 'historia_dev.json');
     S.data = { params: S.params, masters, venta, dev, fr, fcstSnaps, dss, instock, hist };
     S.status.hist = hist && hist.weeks ? Object.keys(hist.weeks).map(Number).sort((a, b) => a - b) : [];
+    publicarTiendas();
     S.status.venta = Object.keys(venta).map(Number).sort(); S.status.dev = Object.keys(dev).map(Number).sort(); S.status.fr = Object.keys(fr).map(Number).sort();
     S.status.fcst = fcstSnaps.map(s => s.requested); S.status.dss = dss && dss.requested; S.status.instock = instock && (instock.desde + ' a ' + instock.hasta);
     S.status.proc = proc;
@@ -1357,8 +1358,8 @@ function vResumen() {
   </div>
   <section class="card">
     <div class="between pad" style="align-items:center"><h2>Prioridad · combinaciones con alerta</h2><span class="small muted">${fmt(alert.length)} alertas · ordenado por unidades en riesgo</span></div>
-    <div class="tw"><table><thead><tr><th>Estado</th><th>Tienda</th><th>Clave</th><th>Canal</th><th class="r">Demanda/sem</th><th class="r">FCST/sem</th><th class="r">Inv.</th><th>Quiebre</th><th class="r">U. en riesgo</th><th>Motivo</th></tr></thead>
-    <tbody>${rows.map(c => `<tr class="click" data-det="${esc(c.key)}" tabindex="0"><td><span class="tag ${c.estado}">${ESTADO_TXT[c.estado]}</span></td><td>${c.s} ${esc(c.name)}</td><td>${esc(c.clave)}${c.mant ? ' <span class="tag gray" title="Walmart reporta otro Item Type">mant.</span>' : ''}</td><td>${c.canal}</td><td class="r">${fmt(c.dem)}</td><td class="r">${fmt(c.fcst4)}</td><td class="r">${fmt(c.oh)}</td><td>${c.quiebre ? fdate(c.quiebre) : '—'}</td><td class="r">${fmt(c.lost7)}</td><td>${esc(c.motivo)}</td></tr>`).join('') || `<tr><td colspan="10" class="empty">Sin alertas con estos filtros.</td></tr>`}</tbody></table></div>
+    <div class="tw"><table><thead><tr><th>Estado</th><th>Tienda</th><th>Canal</th><th>Clave</th><th class="r">Demanda/sem</th><th class="r">FCST/sem</th><th class="r">Inv.</th><th>Quiebre</th><th class="r">U. en riesgo</th><th>Motivo</th></tr></thead>
+    <tbody>${rows.map(c => `<tr class="click" data-det="${esc(c.key)}" tabindex="0"><td><span class="tag ${c.estado}">${ESTADO_TXT[c.estado]}</span></td><td>${c.s} ${esc(c.name)}</td><td>${canalCombo(c)}</td><td>${esc(c.clave)}${c.mant ? ' <span class="tag gray" title="Walmart reporta otro Item Type">mant.</span>' : ''}</td><td class="r">${fmt(c.dem)}</td><td class="r">${fmt(c.fcst4)}</td><td class="r">${fmt(c.oh)}</td><td>${c.quiebre ? fdate(c.quiebre) : '—'}</td><td class="r">${fmt(c.lost7)}</td><td>${esc(c.motivo)}</td></tr>`).join('') || `<tr><td colspan="10" class="empty">Sin alertas con estos filtros.</td></tr>`}</tbody></table></div>
     <div class="pager"><span class="muted">Página ${S.page} de ${pages}</span><span class="chips"><button class="btn ghost" data-act="pg" data-d="-1" ${S.page <= 1 ? 'disabled' : ''}>‹ Anterior</button><button class="btn ghost" data-act="pg" data-d="1" ${S.page >= pages ? 'disabled' : ''}>Siguiente ›</button></span></div>
    </section>
   `;
@@ -1455,16 +1456,16 @@ function vOC() {
   const tabs = [['37', 'Directas · 810'], ['33-1', 'CEDI · 811'], ['33-2', 'CEDI · 812']];
   const V = S.params.vendor;
   const head = tab === '37'
-    ? '<th></th><th>Store Nbr</th><th>Nombre de tienda</th><th>Item Nbr</th><th>Código</th><th>Descripción</th><th class="r">OC sugerido</th><th>Cancel date</th><th class="r">U. en riesgo</th><th>Motivo</th>'
-    : '<th></th><th>Tienda</th><th>Nombre</th><th>Item Nbr</th><th>Clave</th><th>Descripción</th><th class="r">OC</th><th class="r">U. en riesgo</th><th>Motivo</th>';
+    ? '<th></th><th>Store Nbr</th><th>Nombre de tienda</th><th>Canal</th><th>Item Nbr</th><th>Código</th><th>Descripción</th><th class="r">OC sugerido</th><th>Cancel date</th><th class="r">U. en riesgo</th><th>Motivo</th>'
+    : '<th></th><th>Tienda</th><th>Nombre</th><th>Canal</th><th>Item Nbr</th><th>Clave</th><th>Descripción</th><th class="r">OC</th><th class="r">U. en riesgo</th><th>Motivo</th>';
   const row = l => { const c = l.c, k = esc(c.key);
     const chk = `<td><input type="checkbox" data-oc-incl="${k}" ${l.incl ? 'checked' : ''} aria-label="Incluir ${c.s} ${esc(c.clave)}"></td>`;
     const q = `<td class="r"><input class="num" type="number" min="0" data-oc-qty="${k}" value="${l.qty}" aria-label="Cantidad ${c.s} ${esc(c.clave)}"></td>`;
     const mot = `<td class="small muted">${l.extra ? 'Agregada manualmente' : esc(c.motivo)}</td>`;
     const risk = `<td class="r">${fmt(c.lostPost)}</td>`;
     return tab === '37'
-      ? `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}<td>${c.s}</td><td>${esc(c.name)}</td><td>${c.item}</td><td>${esc(c.codigoOC)}</td><td class="desc" title="${esc(c.descOC)}">${esc(c.descOC)}</td>${q}<td><input type="date" data-oc-cancel="${k}" value="${l.cancel || ''}" aria-label="Cancel date ${c.s}"></td>${risk}${mot}</tr>`
-      : `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}<td>${c.s}</td><td>${esc(c.dssName)}</td><td>${c.item}</td><td>${esc(c.clave)} CD</td><td class="desc" title="${esc(c.desc)}">${esc(c.desc)}</td>${q}${risk}${mot}</tr>`;
+      ? `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}<td>${c.s}</td><td>${esc(c.name)}</td><td>${canalCombo(c)}</td><td>${c.item}</td><td>${esc(c.codigoOC)}</td><td class="desc" title="${esc(c.descOC)}">${esc(c.descOC)}</td>${q}<td><input type="date" data-oc-cancel="${k}" value="${l.cancel || ''}" aria-label="Cancel date ${c.s}"></td>${risk}${mot}</tr>`
+      : `<tr style="${l.incl ? '' : 'opacity:.45'}">${chk}<td>${c.s}</td><td>${esc(c.dssName)}</td><td>${canalCombo(c)}</td><td>${c.item}</td><td>${esc(c.clave)} CD</td><td class="desc" title="${esc(c.desc)}">${esc(c.desc)}</td>${q}${risk}${mot}</tr>`;
   };
   const tr = S.track.slice().reverse();
   return `
@@ -1574,8 +1575,8 @@ function vFcst() {
    <div class="card kpi"><div class="l">Diferencia neta/sem</div><div class="v">${fmt(act.reduce((a, l) => a + l.base - (l.c.fcst4 || 0), 0))} u</div></div>
   </div>
   <section class="card"><div class="between pad" style="align-items:center"><h2>Combinaciones con sesgo</h2><span class="small muted">La base semanal se ajusta por evento en cada semana. Edita la base si lo necesitas.</span></div>
-  <div class="tw"><table><thead><tr><th></th><th>Tienda</th><th>Clave</th><th>Canal</th><th>Motivo</th><th class="r">FCST prom.</th><th class="r">Base sugerida</th>${W.map(w => `<th class="r">${wkTxt(w)}</th>`).join('')}</tr></thead>
-  <tbody>${L.slice(0, 300).map(l => { const c = l.c, u = up(c); return `<tr style="${l.incl ? '' : 'opacity:.45'}"><td><input type="checkbox" data-fc-incl="${esc(c.key)}" ${l.incl ? 'checked' : ''} aria-label="Incluir ${c.s} ${esc(c.clave)}"></td><td><a data-det="${esc(c.key)}">${c.s} ${esc(c.name)}</a></td><td>${esc(c.clave)}</td><td>${c.canal}</td><td class="small">${esc(c.motivo)}${c.sesgoTxt ? '<br><span class="muted">' + esc(c.sesgoTxt) + '</span>' : ''}</td><td class="r">${fmt(c.fcst4)}</td><td class="r"><input class="num" type="number" min="0" data-fc-base="${esc(c.key)}" value="${l.base}" aria-label="Base ${c.s} ${esc(c.clave)}"></td>${W.map(w => { const f = c.fcstW[w], s = Math.round(l.base * (1 + (u[w] || 0))); return `<td class="r"><span class="muted">${fmt(f)}</span> → <b>${fmt(s)}</b></td>`; }).join('')}</tr>`; }).join('') || `<tr><td colspan="${7 + W.length}" class="empty">Sin ajustes sugeridos con estos filtros.</td></tr>`}</tbody></table></div>
+  <div class="tw"><table><thead><tr><th></th><th>Tienda</th><th>Canal</th><th>Clave</th><th>Motivo</th><th class="r">FCST prom.</th><th class="r">Base sugerida</th>${W.map(w => `<th class="r">${wkTxt(w)}</th>`).join('')}</tr></thead>
+  <tbody>${L.slice(0, 300).map(l => { const c = l.c, u = up(c); return `<tr style="${l.incl ? '' : 'opacity:.45'}"><td><input type="checkbox" data-fc-incl="${esc(c.key)}" ${l.incl ? 'checked' : ''} aria-label="Incluir ${c.s} ${esc(c.clave)}"></td><td><a data-det="${esc(c.key)}">${c.s} ${esc(c.name)}</a></td><td>${canalCombo(c)}</td><td>${esc(c.clave)}</td><td class="small">${esc(c.motivo)}${c.sesgoTxt ? '<br><span class="muted">' + esc(c.sesgoTxt) + '</span>' : ''}</td><td class="r">${fmt(c.fcst4)}</td><td class="r"><input class="num" type="number" min="0" data-fc-base="${esc(c.key)}" value="${l.base}" aria-label="Base ${c.s} ${esc(c.clave)}"></td>${W.map(w => { const f = c.fcstW[w], s = Math.round(l.base * (1 + (u[w] || 0))); return `<td class="r"><span class="muted">${fmt(f)}</span> → <b>${fmt(s)}</b></td>`; }).join('')}</tr>`; }).join('') || `<tr><td colspan="${7 + W.length}" class="empty">Sin ajustes sugeridos con estos filtros.</td></tr>`}</tbody></table></div>
   ${L.length > 300 ? `<div class="pager muted">Mostrando 300 de ${L.length}. Usa los filtros para acotar; la exportación incluye todas las marcadas.</div>` : ''}</section>`;
 }
 /* ---------- Devoluciones contra venta ----------
@@ -1585,6 +1586,23 @@ function vFcst() {
    Tres niveles: panorama → ficha de tienda → ficha de clave. Acciones por tienda + clave
    (bajar envío en Entregas a CEDI, ajuste de FCST aquí) en localStorage 'rz.devAcciones' y en
    _datos/devol_acciones.json. Reporte en Excel y para imprimir. */
+/* Canal de distribución de la tienda: Directo o CrossDock (CEDI). Manda el STR TYPE vigente de
+   Parámetros, después el maestro de tiendas (STR_Data) y la historia de las DB anuales. */
+function canalTienda(s) {
+  const o = (S.params.stores || {})[s] || {}, D = S.data || {}, m = ((D.masters || {}).stores || {})[s] || {}, h = ((D.hist || {}).tiendas || {})[s] || {};
+  const t = +o.type || +m.type; if (t === 33) return 'CrossDock'; if (t === 37) return 'Directo';
+  const c = String(m.canal || h.canal || ''); if (/cross|cedi|33/i.test(c)) return 'CrossDock'; if (c) return 'Directo';
+  return '';
+}
+const canalCombo = c => canalTienda(c.s) || (c.canal === 'CEDI' ? 'CrossDock' : c.canal ? 'Directo' : '');
+/* Deja el maestro de tiendas a las demás apps del centro (Resumen de Rutas). */
+function publicarTiendas() {
+  try {
+    const D = S.data || {}, m = (D.masters || {}).stores || {}, h = (D.hist || {}).tiendas || {}, out = {};
+    for (const s of new Set([...Object.keys(m), ...Object.keys(h)])) { const c = canalTienda(s); out[s] = { nombre: (m[s] || {}).nombre || (h[s] || {}).name || '', formato: (m[s] || {}).formato || (h[s] || {}).formato || '', canal: c }; }
+    if (Object.keys(out).length) localStorage.setItem('rz.tiendasWM', JSON.stringify(out));
+  } catch (e) { }
+}
 function preciosWM() { try { return JSON.parse(localStorage.getItem('rz.preciosWM') || 'null'); } catch (e) { return null; } }
 const DV_FMT = n => { const t = String(n || '').toUpperCase(); return /^DF\b/.test(t) ? 'Despensa' : /^MD\b|^MAXI/.test(t) ? 'Maxi' : /^PAIZ|^SUPERTIENDA/.test(t) ? 'Paiz' : /^WM\b|^WALMART/.test(t) ? 'Walmart' : /^DESPENSA/.test(t) ? 'Despensa' : 'Otro'; };
 function dvMeta() { return ((S.params.general.devMeta != null ? S.params.general.devMeta : 3.5) || 3.5) / 100; }
@@ -1618,7 +1636,7 @@ async function importarHistoria(files) {
       for (const r of rows.slice(h + 1)) {
         const st = +r[c['STR NBR']], it = +r[c['ITEM NBR']]; if (!st || !it) continue;
         if (!hist.items[it]) hist.items[it] = { clave: str(r[c['CLAVE']]).toUpperCase(), canal: /cedi|cross/i.test(str(r[c['CANAL']])) || +r[c['TYPE']] === 33 ? 'CEDI' : 'Directo' };
-        if (!hist.tiendas[st]) hist.tiendas[st] = { name: str(r[c['STR NAME']]), formato: str(r[c['FORMATO']]) };
+        if (!hist.tiendas[st] || !hist.tiendas[st].canal) hist.tiendas[st] = { name: str(r[c['STR NAME']]), formato: str(r[c['FORMATO']]), canal: /cedi|cross/i.test(str(r[c['CANAL']])) || +r[c['TYPE']] === 33 ? 'CrossDock' : 'Directo' };
         for (const [L, j] of wcols) { const v = +r[j]; if (v && isFinite(v)) (porSem[L] || (porSem[L] = [])).push([st, it, v]); }
       }
       for (const [L, lista] of Object.entries(porSem)) { const w = hist.weeks[L] || (hist.weeks[L] = {}); w[campo] = lista; }
@@ -1654,6 +1672,7 @@ function devolDatos() {
     const k = s + '|' + b.clave + '|' + b.canal;
     if (!tiendas[s]) { const m = stM[s] || {}; tiendas[s] = { s, name: name || m.nombre || '', formato: m.formato || DV_FMT(name || m.nombre) }; }
     else if (name && name.length > (tiendas[s].name || '').length) { tiendas[s].name = name; if (tiendas[s].formato === 'Otro') tiendas[s].formato = DV_FMT(name); }
+    if (!tiendas[s].canal) tiendas[s].canal = b.canal === 'CEDI' ? 'CrossDock' : 'Directo';
     return recs[k] || (recs[k] = { s, clave: b.clave, canal: b.canal, w: {} });
   };
   for (const L of hw) {
@@ -1791,8 +1810,8 @@ function vDevol() {
   const cls = dvPorClave(R, C.list, C.u4).sort((a, b) => dvVal(b.o, enQ) - dvVal(a.o, enQ));
   /* mapa de calor: 20 tiendas con más devolución × claves */
   const topT = ts.filter(x => x.o.dev > 0).slice(0, 20), clH = cls.filter(x => x.o.dev > 0 || x.o.pos > 0).map(x => x.c);
-  const heat = `<div class="tw"><table class="heat"><thead><tr><th>Tienda</th>${clH.map(c => `<th class="c"><a data-dvclave="${esc(c)}">${esc(c)}</a></th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
-   ${topT.map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td>${clH.map(c => { const o = dvSum(R, x.l.filter(r => r.clave === c), C.u4); if (!o.pos && !o.dev) return '<td></td>'; return `<td class="c" data-dvtienda="${x.s}" title="${esc(x.t.name)} · ${esc(c)}: ${fmt(o.dev)} u de ${fmt(o.pos)} vendidas${C.hayQ ? ' · ' + dvQ(o.q) : ''}" style="background:${dvCol(o.pct)};color:${dvTx(o.pct)};cursor:pointer">${o.dev ? (o.pct == null ? '∞' : fmt(o.pct * 100)) : ''}</td>`; }).join('')}<td class="r"><b>${enQ ? dvQ(x.o.q) : fmt(x.o.dev)}</b></td></tr>`).join('')}</tbody></table></div>`;
+  const heat = `<div class="tw"><table class="heat"><thead><tr><th>Tienda</th><th>Canal</th>${clH.map(c => `<th class="c"><a data-dvclave="${esc(c)}">${esc(c)}</a></th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+   ${topT.map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td><td class="small">${canalTienda(x.s) || x.t.canal || ''}</td>${clH.map(c => { const o = dvSum(R, x.l.filter(r => r.clave === c), C.u4); if (!o.pos && !o.dev) return '<td></td>'; return `<td class="c" data-dvtienda="${x.s}" title="${esc(x.t.name)} · ${esc(c)}: ${fmt(o.dev)} u de ${fmt(o.pos)} vendidas${C.hayQ ? ' · ' + dvQ(o.q) : ''}" style="background:${dvCol(o.pct)};color:${dvTx(o.pct)};cursor:pointer">${o.dev ? (o.pct == null ? '∞' : fmt(o.pct * 100)) : ''}</td>`; }).join('')}<td class="r"><b>${enQ ? dvQ(x.o.q) : fmt(x.o.dev)}</b></td></tr>`).join('')}</tbody></table></div>`;
   const acc = dvAcc(), accL = Object.entries(acc).filter(([, a]) => a.envio || a.fcst);
   return `
   <div class="between"><div><div class="eyebrow">Devolución = (VC + devolución de cliente) ÷ venta POS · meta &lt; ${pct(dvMeta(), 1)} · ${C.u4.length} semanas: ${wkTxt(C.u4[0])} a ${wkTxt(C.L)}</div><h1>Devoluciones</h1></div>
@@ -1810,13 +1829,13 @@ function vDevol() {
   <div class="tw"><table><thead><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th class="r">% ${wkTxt(C.L)}</th></tr></thead>
   <tbody>${cls.map(x => { const s1 = dvSum(R, x.l, [C.L]); return `<tr class="click" data-dvclave="${esc(x.c)}"><td><b>${esc(x.c)}</b> <span class="muted small">${esc((S.params.items[x.c] || {}).desc || '')}</span></td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td class="r">${dvPctTxt(s1.pct)}</td></tr>`; }).join('')}</tbody></table></div></section>
   <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas · ${C.u4.length} semanas</h2><span class="small muted">${ts.length} tiendas · toca una para ver el detalle por item</span></div>
-  <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th class="r">Días inv.</th></tr></thead>
-  <tbody>${ts.filter(x => x.o.dev > 0).slice(0, 60).map(x => { const s1 = dvSum(R, x.l, [C.L]); const vd = s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td>${x.s} ${esc(x.t.name)}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td class="r">${vd > 0 ? fmt(s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th class="r">Días inv.</th></tr></thead>
+  <tbody>${ts.filter(x => x.o.dev > 0).slice(0, 60).map(x => { const s1 = dvSum(R, x.l, [C.L]); const vd = s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td>${x.s} ${esc(x.t.name)}</td><td class="small">${canalTienda(x.s) || x.t.canal || ''}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td class="r">${vd > 0 ? fmt(s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
   ${ts.filter(x => x.o.dev > 0).length > 60 ? `<div class="pager muted">Mostrando 60 de ${ts.filter(x => x.o.dev > 0).length}. Usa los filtros para acotar.</div>` : ''}</section>
   <section class="card"><div class="between pad" style="align-items:center"><h2>Acciones · ${accL.length}</h2><span class="chips"><button class="btn ghost" data-act="dvSugerir">Marcar sugeridas (las 40 de más costo con ≥ 2× meta y ≥ 8 u)</button>${accL.length ? '<button class="btn ghost" data-act="dvAccLimpiar">Quitar todas</button>' : ''}</span></div>
   <div class="pad small muted" style="padding-top:0">«Bajar envío»: Entregas a CEDI (Sugerido envío) usa ${S.params.general.devDiasObj || 7} días objetivo en vez de los suyos para esa tienda y clave. «Ajuste FCST»: la combinación entra a Ajuste FCST con motivo devolución alta y base = venta menos lo devuelto.</div>
-  <div class="tw"><table><thead><tr><th>Tienda</th><th>Clave</th><th class="r">% 4 sem</th><th class="r">Devuelto</th><th class="r">Q</th><th>Desde</th><th>Acciones</th></tr></thead><tbody>
-  ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? new Date(a.desde).toLocaleDateString('es-GT') : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Clave</th><th class="r">% 4 sem</th><th class="r">Devuelto</th><th class="r">Q</th><th>Desde</th><th>Acciones</th></tr></thead><tbody>
+  ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td class="small">${canalTienda(s) || t.canal || ''}</td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? new Date(a.desde).toLocaleDateString('es-GT') : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
 }
 function vDevolLista(R) {
   const Lr = S.dv.lista, C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
@@ -1835,8 +1854,8 @@ function vDevolLista(R) {
    <div class="card kpi"><div class="l">Devuelto</div><div class="v">${enQ ? dvQ(tot.q) : fmt(tot.dev) + ' u'}</div><div class="s">${enQ ? fmt(tot.dev) + ' u' : (C.hayQ ? dvQ(tot.q) : '')}</div></div>
    <div class="card kpi"><div class="l">% de lo vendido</div><div class="v">${dvPctTxt(tot.pct)}</div><div class="s">meta &lt; ${pct(dvMeta(), 1)}</div></div>
   </div>
-  <section class="card"><div class="tw"><table><thead><tr><th>#</th><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th class="r">% ${wkTxt(C.L)}</th><th>8 semanas</th><th>Clave que más pesa</th><th class="r">Días inv.</th></tr></thead><tbody>
-  ${filas.map((x, i) => { const vd = x.s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td class="muted">${i + 1}</td><td>${x.s} ${esc(x.t.name)}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td class="r">${x.s1.pos || x.s1.dev ? dvPctTxt(x.s1.pct) : ''}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${x.peor ? `<b>${esc(x.peor.c)}</b> <span class="muted small">${enQ ? dvQ(x.peor.o.q) : fmt(x.peor.o.dev) + ' u'} · ${dvPctTxt(x.peor.o.pct)}</span>` : ''}</td><td class="r">${vd > 0 ? fmt(x.s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div></section>`;
+  <section class="card"><div class="tw"><table><thead><tr><th>#</th><th>Tienda</th><th>Canal</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th class="r">% ${wkTxt(C.L)}</th><th>8 semanas</th><th>Clave que más pesa</th><th class="r">Días inv.</th></tr></thead><tbody>
+  ${filas.map((x, i) => { const vd = x.s1.pos / 7; return `<tr class="click" data-dvtienda="${x.s}"><td class="muted">${i + 1}</td><td>${x.s} ${esc(x.t.name)}</td><td class="small">${canalTienda(x.s) || x.t.canal || ''}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td class="r">${x.s1.pos || x.s1.dev ? dvPctTxt(x.s1.pct) : ''}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${x.peor ? `<b>${esc(x.peor.c)}</b> <span class="muted small">${enQ ? dvQ(x.peor.o.q) : fmt(x.peor.o.dev) + ' u'} · ${dvPctTxt(x.peor.o.pct)}</span>` : ''}</td><td class="r">${vd > 0 ? fmt(x.s1.oh / vd, 1) : '—'}</td></tr>`; }).join('')}</tbody></table></div></section>`;
 }
 function vDevolTienda(R) {
   const s = S.dv.tienda, t = R.tiendas[s], C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
@@ -1846,7 +1865,7 @@ function vDevolTienda(R) {
   const it = c => S.params.items[c] || {};
   return `
   ${(() => { const Lr = S.dv.lista, i = Lr ? Lr.ids.map(String).indexOf(String(s)) : -1;
-    return `<div class="between"><div><div class="eyebrow"><a data-act="dvInicio">Devoluciones</a>${Lr ? ` › <a data-act="dvVolver">${esc(Lr.titulo)}</a>${i >= 0 ? ' · ' + (i + 1) + ' de ' + Lr.ids.length : ''}` : ''} › Tienda · ${esc(t.formato)}</div><h1>${s} ${esc(t.name)}</h1></div>
+    return `<div class="between"><div><div class="eyebrow"><a data-act="dvInicio">Devoluciones</a>${Lr ? ` › <a data-act="dvVolver">${esc(Lr.titulo)}</a>${i >= 0 ? ' · ' + (i + 1) + ' de ' + Lr.ids.length : ''}` : ''} › Tienda · ${esc(t.formato)}${canalTienda(s) || t.canal ? ' · ' + (canalTienda(s) || t.canal) : ''}</div><h1>${s} ${esc(t.name)}</h1></div>
     <div class="chips">${Lr && i >= 0 ? `<button class="btn ghost" data-act="dvNav" data-d="-1" ${i ? '' : 'disabled'}>‹ Anterior</button><button class="btn ghost" data-act="dvNav" data-d="1" ${i < Lr.ids.length - 1 ? '' : 'disabled'}>Siguiente ›</button>` : ''}<button class="btn ghost" data-act="dvVolver">← ${Lr ? 'Volver a la lista' : 'Volver al panorama'}</button></div></div>`; })()}
   ${dvFiltros(R)}
   ${dvKpis(R, C, list, '', true)}
@@ -1878,8 +1897,8 @@ function vDevolClave(R) {
    ${can.map(x => `<tr><td>Canal ${x.k}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${x.o.pos || x.o.dev ? dvTag(x.o.pct) : ''}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td></tr>`).join('')}</tbody></table></div></section>
   </div>
   <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas que devuelven ${esc(c)}</h2><span class="small muted">${ts.length} tiendas</span></div>
-  <div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th>Acciones</th></tr></thead><tbody>
-  ${ts.slice(0, 80).map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${dvAccBtns(x.s, c)}</td></tr>`).join('')}</tbody></table></div></section>`;
+  <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Formato</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th><th>8 semanas</th><th>Acciones</th></tr></thead><tbody>
+  ${ts.slice(0, 80).map(x => `<tr><td><a data-dvtienda="${x.s}">${x.s} ${esc(x.t.name)}</a></td><td class="small">${canalTienda(x.s) || x.t.canal || ''}</td><td class="small">${esc(x.t.formato)}</td><td class="r">${fmt(x.o.pos)}</td><td class="r">${fmt(x.o.dev)}</td><td class="r">${dvTag(x.o.pct)}</td><td class="r">${dvQ(C.hayQ ? x.o.q : null)}</td><td>${spark(R.weeks.slice(Math.max(0, C.i - 7), C.i + 1).map(L => dvSum(R, x.l, [L]).pct))}</td><td>${dvAccBtns(x.s, c)}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 /* gráficas */
 function drawDevChart() {
@@ -1991,14 +2010,14 @@ async function dvExcel() {
   [5, 6, 8].forEach(rn => { r1.getCell('B' + rn).numFmt = '0.0%'; });
   hoja('Por clave', ['Clave', 'Descripción', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q', '% semana ' + wkTxt(C.L)],
     cls.map(x => [x.c, (S.params.items[x.c] || {}).desc || '', x.o.pos, x.o.dev, p(x.o.pct), q(x.o.q), p(dvSum(R, x.l, [C.L]).pct)]), [10, 40, 10, 10, 11, 12, 16]).getColumn(5).numFmt = '0.0%';
-  hoja('Por tienda', ['Tienda', 'Nombre', 'Formato', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q', 'Sobre la meta'],
-    ts.map(x => [x.s, x.t.name, x.t.formato, x.o.pos, x.o.dev, p(x.o.pct), q(x.o.q), x.o.pct == null || x.o.pct >= dvMeta() ? 'Sí' : 'No']), [9, 30, 18, 10, 10, 11, 12, 12]).getColumn(6).numFmt = '0.0%';
-  const det = []; ts.forEach(x => x.l.forEach(r => { const o = dvSum(R, [r], C.u4); if (!o.dev && !o.pos) return; const it = S.params.items[r.clave] || {}; det.push([x.s, x.t.name, x.t.formato, r.clave, r.canal, r.canal === 'Directo' ? it.itemD : it.itemC, o.pos, o.dev, p(o.pct), q(o.q)]); }));
-  hoja('Tienda x item', ['Tienda', 'Nombre', 'Formato', 'Clave', 'Canal', 'Item NBR', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], det, [9, 30, 18, 10, 10, 12, 10, 10, 11, 12]).getColumn(9).numFmt = '0.0%';
+  hoja('Por tienda', ['Tienda', 'Nombre', 'Canal', 'Formato', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q', 'Sobre la meta'],
+    ts.map(x => [x.s, x.t.name, canalTienda(x.s) || x.t.canal || '', x.t.formato, x.o.pos, x.o.dev, p(x.o.pct), q(x.o.q), x.o.pct == null || x.o.pct >= dvMeta() ? 'Sí' : 'No']), [9, 30, 11, 18, 10, 10, 11, 12, 12]).getColumn(7).numFmt = '0.0%';
+  const det = []; ts.forEach(x => x.l.forEach(r => { const o = dvSum(R, [r], C.u4); if (!o.dev && !o.pos) return; const it = S.params.items[r.clave] || {}; det.push([x.s, x.t.name, canalTienda(x.s) || x.t.canal || '', x.t.formato, r.clave, r.canal, r.canal === 'Directo' ? it.itemD : it.itemC, o.pos, o.dev, p(o.pct), q(o.q)]); }));
+  hoja('Tienda x item', ['Tienda', 'Nombre', 'Canal', 'Formato', 'Clave', 'Canal item', 'Item NBR', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], det, [9, 30, 11, 18, 10, 10, 12, 10, 10, 11, 12]).getColumn(10).numFmt = '0.0%';
   const sem = []; R.weeks.forEach(L => { const o = dvSum(R, C.list, [L]); sem.push([wkTxt(L), o.pos, o.dev, p(o.pct), q(o.q)]); });
   hoja('Por semana', ['Semana', 'Vendido', 'Devuelto', '% devuelto', 'Devuelto Q'], sem, [14, 10, 10, 11, 12]).getColumn(4).numFmt = '0.0%';
-  const acc = Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); const o = dvSum(R, R.recs.filter(r => String(r.s) === s && r.clave === c), C.u4); return [+s, (R.tiendas[s] || {}).name || '', c, a.envio ? 'Sí' : '', a.fcst ? 'Sí' : '', o.dev, p(o.pct), q(o.q)]; });
-  hoja('Acciones', ['Tienda', 'Nombre', 'Clave', 'Bajar envío', 'Ajuste FCST', 'Devuelto 4 sem', '% 4 sem', 'Q 4 sem'], acc, [9, 30, 10, 12, 12, 14, 10, 10]).getColumn(7).numFmt = '0.0%';
+  const acc = Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); const o = dvSum(R, R.recs.filter(r => String(r.s) === s && r.clave === c), C.u4); return [+s, (R.tiendas[s] || {}).name || '', canalTienda(s) || (R.tiendas[s] || {}).canal || '', c, a.envio ? 'Sí' : '', a.fcst ? 'Sí' : '', o.dev, p(o.pct), q(o.q)]; });
+  hoja('Acciones', ['Tienda', 'Nombre', 'Canal', 'Clave', 'Bajar envío', 'Ajuste FCST', 'Devuelto 4 sem', '% 4 sem', 'Q 4 sem'], acc, [9, 30, 11, 10, 12, 12, 14, 10, 10]).getColumn(8).numFmt = '0.0%';
   const buf = await wb.xlsx.writeBuffer();
   const name = 'Devoluciones ' + wkTxt(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx';
   if (S.dir) { try { await writeFile(S.dir, 'Devoluciones/Reportes/' + name, new Blob([buf])); toast('Guardado en Devoluciones/Reportes/' + name); } catch (e) { } }
@@ -2019,8 +2038,8 @@ function dvPrint() {
   <h2>Lo que hay que ver</h2><ul>${ins.map(x => '<li>' + x.t.replace(/<a[^>]*>|<\/a>/g, '') + '</li>').join('')}</ul>
   <h2>Tendencia (barras ${C.hayQ ? 'Q' : 'unidades'}, línea %, rojo = meta)</h2>${svg}
   <div class="cols"><div><h2>Por clave</h2><table><tr><th>Clave</th><th class="r">Vendido</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr>${cls.map(x => `<tr><td>${esc(x.c)}</td><td class="r">${x.o.pos.toLocaleString('es-GT')}</td><td class="r">${x.o.dev.toLocaleString('es-GT')}</td><td class="r">${tag(x.o.pct)}</td><td class="r">${C.hayQ ? Q(x.o.q) : '—'}</td></tr>`).join('')}</table></div>
-  <div><h2>20 tiendas con más devolución</h2><table><tr><th>Tienda</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr>${ts.slice(0, 20).map(x => `<tr><td>${x.s} ${esc(x.t.name)}</td><td class="r">${x.o.dev}</td><td class="r">${tag(x.o.pct)}</td><td class="r">${C.hayQ ? Q(x.o.q) : '—'}</td></tr>`).join('')}</table></div></div>
-  <h2>Acciones marcadas</h2><table><tr><th>Tienda</th><th>Clave</th><th>Bajar envío</th><th>Ajuste FCST</th></tr>${Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); return `<tr><td>${s} ${esc((R.tiendas[s] || {}).name || '')}</td><td>${esc(c)}</td><td>${a.envio ? 'Sí' : ''}</td><td>${a.fcst ? 'Sí' : ''}</td></tr>`; }).join('') || '<tr><td colspan="4">Ninguna</td></tr>'}</table>
+  <div><h2>20 tiendas con más devolución</h2><table><tr><th>Tienda</th><th>Canal</th><th class="r">Devuelto</th><th class="r">%</th><th class="r">Q</th></tr>${ts.slice(0, 20).map(x => `<tr><td>${x.s} ${esc(x.t.name)}</td><td>${canalTienda(x.s) || x.t.canal || ''}</td><td class="r">${x.o.dev}</td><td class="r">${tag(x.o.pct)}</td><td class="r">${C.hayQ ? Q(x.o.q) : '—'}</td></tr>`).join('')}</table></div></div>
+  <h2>Acciones marcadas</h2><table><tr><th>Tienda</th><th>Canal</th><th>Clave</th><th>Bajar envío</th><th>Ajuste FCST</th></tr>${Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); return `<tr><td>${s} ${esc((R.tiendas[s] || {}).name || '')}</td><td>${canalTienda(s) || (R.tiendas[s] || {}).canal || ''}</td><td>${esc(c)}</td><td>${a.envio ? 'Sí' : ''}</td><td>${a.fcst ? 'Sí' : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Ninguna</td></tr>'}</table>
   </body></html>`;
   const w = window.open('', '_blank'); if (!w) { toast('El navegador bloqueó la ventana del reporte'); return; }
   w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 400);
@@ -2060,8 +2079,8 @@ function vCarga() {
   <section class="card"><div class="pad"><h2>Bitácora de la última actualización</h2></div><pre class="log">${esc(S.log.join('\n') || 'Sin actividad.')}</pre></section>
   ${S.A ? `<div class="row">
    <section class="card" style="flex:1.3 1 480px;min-width:0"><div class="between pad" style="align-items:center"><h2>Frecuencias: archivo vs órdenes Walmart</h2><span class="small muted">Informativo · el archivo es el maestro</span></div>
-   <div class="tw"><table><thead><tr><th>Tienda</th><th>Archivo (+desfase)</th><th>Cancel date Walmart</th><th>Estado</th></tr></thead><tbody>
-   ${cmp.map(x => `<tr><td>${x.s} ${esc(x.nombre)}</td><td>${esc(x.archivo) || '—'}</td><td>${esc(x.walmart) || '—'}</td><td><span class="tag ${x.estado === '+1 día' ? 'gray' : 'amarillo'}">${esc(x.estado)}</span></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Todo coincide.</td></tr>'}</tbody></table></div>
+   <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Archivo (+desfase)</th><th>Cancel date Walmart</th><th>Estado</th></tr></thead><tbody>
+   ${cmp.map(x => `<tr><td>${x.s} ${esc(x.nombre)}</td><td class="small">${canalTienda(x.s)}</td><td>${esc(x.archivo) || '—'}</td><td>${esc(x.walmart) || '—'}</td><td><span class="tag ${x.estado === '+1 día' ? 'gray' : 'amarillo'}">${esc(x.estado)}</span></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Todo coincide.</td></tr>'}</tbody></table></div>
    <div class="pager muted">${S.cmpFreq.filter(x => x.estado === 'igual').length} tiendas coinciden · "+1 día": la orden cancela un día después de la visita (ajústalo en Parámetros › Tiendas)</div></section>
    <section class="card" style="flex:1 1 360px;min-width:0"><div class="pad"><h2>Tipos de orden en Fill Rate ${S.frWeek || ''}</h2><div class="small muted" style="margin-top:4px">Clasifícalos en Parámetros › Órdenes</div></div>
    <div class="tw"><table><thead><tr><th>PO Event</th><th>Clase</th><th class="r">Pedido</th><th class="r">Recibido</th><th class="r">FR</th></tr></thead><tbody>
@@ -2104,9 +2123,9 @@ function vParam() {
     <div class="pager muted">Vendor CD vacío = se toma de Retail Link. Vida útil vacía = ${G.vidaUtil} días.</div></section>`; }
   if (t === 'tiendas') { const fq = S.data ? S.data.masters.freq : {}, sm = S.data ? S.data.masters.stores : {};
     const ids = Array.from(new Set([...Object.keys(sm), ...Object.keys(fq)])).map(Number).sort((a, b) => a - b);
-    body = `<section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas</h2><span class="small muted">Los días de entrega vienen del archivo de Frecuencias (maestro). Aquí ajustas STR TYPE, desfase y estado.</span></div><div class="tw"><table><thead><tr><th>Tienda</th><th>Formato</th><th>STR TYPE (Data Item)</th><th>STR TYPE vigente</th><th>Desde</th><th>Vendedor</th><th>Días de entrega</th><th>Cancel + días</th><th>Estado</th></tr></thead><tbody>
+    body = `<section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas</h2><span class="small muted">Los días de entrega vienen del archivo de Frecuencias (maestro). Aquí ajustas STR TYPE, desfase y estado.</span></div><div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Formato</th><th>STR TYPE (Data Item)</th><th>STR TYPE vigente</th><th>Desde</th><th>Vendedor</th><th>Días de entrega</th><th>Cancel + días</th><th>Estado</th></tr></thead><tbody>
     ${ids.map(s => { const m = sm[s] || {}, f = fq[s] || {}, o = P.stores[s] || {}, b = 'stores.' + s + '.';
-      return `<tr><td>${s} ${esc(f.nombre || m.nombre || '')}</td><td>${esc(m.formato || f.formato || '')}</td><td>${m.type || '—'}</td><td><select data-p="${b}type"><option value="">igual</option><option value="37" ${o.type == 37 ? 'selected' : ''}>37 Directa</option><option value="33" ${o.type == 33 ? 'selected' : ''}>33 CEDI</option></select></td><td><input type="date" data-p="${b}vigencia" data-txt="1" value="${esc(o.vigencia || '')}" aria-label="Vigencia ${s}"></td><td>${esc(f.vendedor || '')}</td><td>${f.dias ? f.dias.map((v, d) => v ? Core.DIA[d] : null).filter(Boolean).join(' · ') : '—'}</td><td><input type="number" min="0" max="3" data-p="${b}offset" value="${esc(o.offset || 0)}" style="width:60px" aria-label="Desfase ${s}"></td><td><select data-p="${b}estado" data-txt="1"><option ${!o.estado || o.estado === 'Activa' ? 'selected' : ''}>Activa</option><option ${o.estado === 'Inactiva' ? 'selected' : ''}>Inactiva</option></select></td></tr>`; }).join('')}</tbody></table></div></section>`; }
+      return `<tr><td>${s} ${esc(f.nombre || m.nombre || '')}</td><td class="small">${canalTienda(s)}</td><td>${esc(m.formato || f.formato || '')}</td><td>${m.type || '—'}</td><td><select data-p="${b}type"><option value="">igual</option><option value="37" ${o.type == 37 ? 'selected' : ''}>37 Directa</option><option value="33" ${o.type == 33 ? 'selected' : ''}>33 CEDI</option></select></td><td><input type="date" data-p="${b}vigencia" data-txt="1" value="${esc(o.vigencia || '')}" aria-label="Vigencia ${s}"></td><td>${esc(f.vendedor || '')}</td><td>${f.dias ? f.dias.map((v, d) => v ? Core.DIA[d] : null).filter(Boolean).join(' · ') : '—'}</td><td><input type="number" min="0" max="3" data-p="${b}offset" value="${esc(o.offset || 0)}" style="width:60px" aria-label="Desfase ${s}"></td><td><select data-p="${b}estado" data-txt="1"><option ${!o.estado || o.estado === 'Activa' ? 'selected' : ''}>Activa</option><option ${o.estado === 'Inactiva' ? 'selected' : ''}>Inactiva</option></select></td></tr>`; }).join('')}</tbody></table></div></section>`; }
   if (t === 'eventos') { const y = Core.weekInfo(new Date(), P.fyOverrides).fy;
     body = `<div class="row"><section class="card pad" style="flex:1 1 360px"><h2 style="margin-bottom:6px">Inicio de semana 1 por año</h2><div class="small muted" style="margin-bottom:12px">Regla: último sábado en o antes del 1 de febrero. Cámbialo solo si Walmart define otra fecha.</div>
     <div class="grid1">${[y, y + 1, y + 2].map(a => `<span>Año ${a} · regla ${Core.ymd(Core.fyStart(a, {}))}</span><input type="date" data-p="fyOverrides.${a}" data-txt="1" value="${esc(P.fyOverrides[a] || '')}" aria-label="Inicio ${a}">`).join('')}</div></section>
