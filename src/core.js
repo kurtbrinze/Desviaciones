@@ -90,7 +90,7 @@ Core.defaultParams = function () {
       frObj: { 37: 95, 33: 95 }, diasInv: { 37: 4, 33: 5 }, leadTime: { 37: 1, 33: 3 },
       diasSeguridad: { 37: 1, 33: 1 }, sesgoSemanas: 3, desvMinPct: 20, desvMinU: 5,
       vidaUtil: 21, horizonteRojo: 7, devAltaPct: 10, devMeta: 3.5, devDiasObj: 7, frBajoPts: 10, diasFallback: [1, 4],
-      cancelCedi: 4, seguimientoDias: 4
+      cancelCedi: 4, seguimientoDias: 4, ocTolPct: 30
     },
     fyOverrides: {},
     eventos: [
@@ -630,6 +630,63 @@ Core.trackOC = function (solicitudes, frWeeks, params) {
     });
     return Object.assign({}, sol, { solicitado: solU, pedido: ord, recibido: rec, encontradas: enc, divididas: splits, pct: solU && enc ? rec / solU : null, det });
   });
+  return out;
+};
+
+/* Análisis de las OC de Walmart (las que Documentos lee de los PDF).
+   lineas: [{ po, canal:'Directo'|'CrossDock', s, item, cant, costo, cancel:'AAAA-MM-DD' }]
+   A: resultado de Core.analyze. Para cada tienda × clave de la OC compara lo pedido contra
+   - la venta esperada del ciclo: demanda semanal (la misma de Resumen) repartida por día de la semana,
+     desde la fecha de entrega (cancel date) hasta la siguiente entrega según la frecuencia de la tienda;
+   - el FCST cargado para esos mismos días.
+   Sobre pedido = lo que la OC trae arriba de la venta del ciclo. */
+Core.weekInfo = weekInfo;
+Core.ocAnalisis = function (lineas, A, params) {
+  const P = params, G = P.general, ov = P.fyOverrides, items = P.items || {};
+  const byItem = {};
+  for (const k in items) { const it = items[k]; if (it.itemD) byItem[it.itemD] = k; if (it.itemC) byItem[it.itemC] = k; }
+  const combos = {}; (A ? A.combos : []).forEach(c => { combos[c.s + '|' + c.clave] = c; });
+  const share = (A && A.share) || {};
+  const tol = (G.ocTolPct != null ? G.ocTolPct : 30) / 100, minU = G.desvMinU || 3;
+  const out = [];
+  for (const l of lineas) {
+    const clave = l.clave || byItem[+l.item] || byItem[l.item] || null;
+    const c = clave ? combos[l.s + '|' + clave] : null;
+    const st = l.canal === 'CrossDock' ? 33 : 37;
+    const sh = share[st] || share[37] || [1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7];
+    const ent = parseISO(l.cancel);
+    let ciclo = null, venta = null, fcst = null;
+    if (c && ent) {
+      const dias = c.dias && c.dias.some(Boolean) ? c.dias : (st === 33 ? [0, 1, 1, 1, 1, 1, 1] : null);
+      ciclo = 7;
+      if (dias) for (let j = 1; j <= 7; j++) if (dias[addDays(ent, j).getDay()]) { ciclo = j; break; }
+      venta = 0; fcst = 0; let fOk = false;
+      for (let j = 0; j < ciclo; j++) {
+        const d = addDays(ent, j), w = sh[d.getDay()];
+        venta += c.dem * w;
+        const L = weekInfo(d, ov).label;
+        const fw = c.fcstW && c.fcstW[L] != null ? c.fcstW[L] : c.fcst4;
+        if (fw != null) { fcst += fw * w; fOk = true; }
+      }
+      if (!fOk) fcst = null;
+    }
+    const vn = (c && c.vnpk) || 1;
+    let tipo = 'Sin datos';
+    if (venta != null) {
+      const dif = l.cant - venta, umbral = Math.max(minU, vn);
+      if (l.cant <= vn && venta < l.cant) tipo = 'Mínimo de empaque';
+      else if (dif >= umbral && l.cant > venta * (1 + tol)) tipo = 'Sobre pedido';
+      else if (-dif >= umbral && l.cant < venta * (1 - tol)) tipo = 'Bajo pedido';
+      else tipo = 'En línea';
+    }
+    const sobreF = fcst != null && l.cant - fcst >= Math.max(minU, vn) && l.cant > fcst * (1 + tol);
+    out.push({
+      po: l.po, canal: l.canal, s: l.s, item: l.item, clave: clave || ('Item ' + l.item), cancel: l.cancel, cant: l.cant, costo: l.costo || 0,
+      name: c ? c.name : '', formato: c ? c.formato : '', ciclo, venta: venta == null ? null : Math.round(venta * 10) / 10, fcst: fcst == null ? null : Math.round(fcst * 10) / 10,
+      sobre: venta == null ? 0 : Math.max(0, l.cant - venta), falta: venta == null ? 0 : Math.max(0, venta - l.cant), tipo, sobreF,
+      oh: c ? c.oh : null, cov: c ? c.cov : null, devPct: c ? c.devPct : null, devAlta: c ? c.devAlta : false, vnpk: vn
+    });
+  }
   return out;
 };
 
