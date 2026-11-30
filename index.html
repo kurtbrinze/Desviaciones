@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.16';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.17';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -243,6 +243,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <button data-view="detalle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Detalle combinación</button>
 <button data-view="oc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h6"/></svg>OC Manuales</button>
 <button data-view="fcst"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16M7 16V9M12 16V5M17 16v-4"/></svg>Ajuste FCST</button>
+<button data-view="ocwm"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18l-2 12H5z"/><path d="M8 20h.01M16 20h.01"/><path d="M9 9h6"/></svg>OC Walmart</button>
 <button data-view="devol"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>Devoluciones</button>
 <button data-view="carga"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Carga de datos</button>
 <button data-view="param"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Parámetros</button>
@@ -428,7 +429,7 @@ Core.defaultParams = function () {
       frObj: { 37: 95, 33: 95 }, diasInv: { 37: 4, 33: 5 }, leadTime: { 37: 1, 33: 3 },
       diasSeguridad: { 37: 1, 33: 1 }, sesgoSemanas: 3, desvMinPct: 20, desvMinU: 5,
       vidaUtil: 21, horizonteRojo: 7, devAltaPct: 10, devMeta: 3.5, devDiasObj: 7, frBajoPts: 10, diasFallback: [1, 4],
-      cancelCedi: 4, seguimientoDias: 4
+      cancelCedi: 4, seguimientoDias: 4, ocTolPct: 30
     },
     fyOverrides: {},
     eventos: [
@@ -971,12 +972,69 @@ Core.trackOC = function (solicitudes, frWeeks, params) {
   return out;
 };
 
+/* Análisis de las OC de Walmart (las que Documentos lee de los PDF).
+   lineas: [{ po, canal:'Directo'|'CrossDock', s, item, cant, costo, cancel:'AAAA-MM-DD' }]
+   A: resultado de Core.analyze. Para cada tienda × clave de la OC compara lo pedido contra
+   - la venta esperada del ciclo: demanda semanal (la misma de Resumen) repartida por día de la semana,
+     desde la fecha de entrega (cancel date) hasta la siguiente entrega según la frecuencia de la tienda;
+   - el FCST cargado para esos mismos días.
+   Sobre pedido = lo que la OC trae arriba de la venta del ciclo. */
+Core.weekInfo = weekInfo;
+Core.ocAnalisis = function (lineas, A, params) {
+  const P = params, G = P.general, ov = P.fyOverrides, items = P.items || {};
+  const byItem = {};
+  for (const k in items) { const it = items[k]; if (it.itemD) byItem[it.itemD] = k; if (it.itemC) byItem[it.itemC] = k; }
+  const combos = {}; (A ? A.combos : []).forEach(c => { combos[c.s + '|' + c.clave] = c; });
+  const share = (A && A.share) || {};
+  const tol = (G.ocTolPct != null ? G.ocTolPct : 30) / 100, minU = G.desvMinU || 3;
+  const out = [];
+  for (const l of lineas) {
+    const clave = l.clave || byItem[+l.item] || byItem[l.item] || null;
+    const c = clave ? combos[l.s + '|' + clave] : null;
+    const st = l.canal === 'CrossDock' ? 33 : 37;
+    const sh = share[st] || share[37] || [1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7, 1 / 7];
+    const ent = parseISO(l.cancel);
+    let ciclo = null, venta = null, fcst = null;
+    if (c && ent) {
+      const dias = c.dias && c.dias.some(Boolean) ? c.dias : (st === 33 ? [0, 1, 1, 1, 1, 1, 1] : null);
+      ciclo = 7;
+      if (dias) for (let j = 1; j <= 7; j++) if (dias[addDays(ent, j).getDay()]) { ciclo = j; break; }
+      venta = 0; fcst = 0; let fOk = false;
+      for (let j = 0; j < ciclo; j++) {
+        const d = addDays(ent, j), w = sh[d.getDay()];
+        venta += c.dem * w;
+        const L = weekInfo(d, ov).label;
+        const fw = c.fcstW && c.fcstW[L] != null ? c.fcstW[L] : c.fcst4;
+        if (fw != null) { fcst += fw * w; fOk = true; }
+      }
+      if (!fOk) fcst = null;
+    }
+    const vn = (c && c.vnpk) || 1;
+    let tipo = 'Sin datos';
+    if (venta != null) {
+      const dif = l.cant - venta, umbral = Math.max(minU, vn);
+      if (l.cant <= vn && venta < l.cant) tipo = 'Mínimo de empaque';
+      else if (dif >= umbral && l.cant > venta * (1 + tol)) tipo = 'Sobre pedido';
+      else if (-dif >= umbral && l.cant < venta * (1 - tol)) tipo = 'Bajo pedido';
+      else tipo = 'En línea';
+    }
+    const sobreF = fcst != null && l.cant - fcst >= Math.max(minU, vn) && l.cant > fcst * (1 + tol);
+    out.push({
+      po: l.po, canal: l.canal, s: l.s, item: l.item, clave: clave || ('Item ' + l.item), cancel: l.cancel, cant: l.cant, costo: l.costo || 0,
+      name: c ? c.name : '', formato: c ? c.formato : '', ciclo, venta: venta == null ? null : Math.round(venta * 10) / 10, fcst: fcst == null ? null : Math.round(fcst * 10) / 10,
+      sobre: venta == null ? 0 : Math.max(0, l.cant - venta), falta: venta == null ? 0 : Math.max(0, venta - l.cant), tipo, sobreF,
+      oh: c ? c.oh : null, cov: c ? c.cov : null, devPct: c ? c.devPct : null, devAlta: c ? c.devAlta : false, vnpk: vn
+    });
+  }
+  return out;
+};
+
 if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.16';
+const VERSION = 'V.2026.17';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1286,7 +1344,7 @@ function render() {
   const m = $('#main');
   if (!fsOK) { m.innerHTML = `<h1>Análisis Desviaciones</h1><div class="card pad">Este navegador no permite trabajar con carpetas. Abre la app en <b>Google Chrome</b> o <b>Microsoft Edge</b>.</div>`; return; }
   if (!S.A && S.view !== 'param' && S.view !== 'carga' && !(S.view === 'devol' && S.data)) { m.innerHTML = vInicio(); return; }
-  m.innerHTML = ({ resumen: vResumen, detalle: vDetalle, oc: vOC, fcst: vFcst, devol: vDevol, carga: vCarga, param: vParam })[S.view]();
+  m.innerHTML = ({ resumen: vResumen, detalle: vDetalle, oc: vOC, fcst: vFcst, devol: vDevol, ocwm: vOCwm, carga: vCarga, param: vParam })[S.view]();
   if (S.view === 'detalle') drawChart();
   if (S.view === 'devol') drawDevChart();
 }
@@ -2152,8 +2210,150 @@ function vParam() {
   <div class="tabs" role="tablist">${tabs.map(([k, n]) => `<button role="tab" aria-selected="${k === t}" class="${k === t ? 'on' : ''}" data-ptab="${k}">${n}</button>`).join('')}</div>${body}`;
 }
 
+/* ---------- OC Walmart: lo que pide cada tienda contra lo que necesita ----------
+   Las OC las lee Documentos del Centro de los PDF: a tienda (localStorage rz.ocWM.D y Crudos/OC Walmart D)
+   y a CEDI (Crudos/OC Walmart CD/oc_cd.json, con la distribución por tienda). */
+S.ow = { desde: null, hasta: null, canal: '', clave: '', tipo: '', q: '', tienda: null, cd: null, dFolder: null, leyendo: false, msg: '' };
+{ const h = new Date(); const d1 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1), d0 = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 14);
+  const f = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); S.ow.desde = f(d0); S.ow.hasta = f(new Date(h.getFullYear(), h.getMonth(), h.getDate() + 3)); }
+async function owCrudos(pedir) {
+  try {
+    const db = await new Promise((ok, mal) => { const r = indexedDB.open('centro_docs', 1); r.onupgradeneeded = () => r.transaction.abort(); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+    if (!db.objectStoreNames.contains('carpetas')) { db.close(); return null; }
+    const h = await new Promise(ok => { const r = db.transaction('carpetas').objectStore('carpetas').get('crudos'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); });
+    if (!h) return null;
+    let p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && pedir) p = await h.requestPermission({ mode: 'readwrite' });
+    return p === 'granted' ? h : null;
+  } catch (e) { return null; }
+}
+async function owLeer(pedir) {
+  S.ow.leyendo = true; render();
+  const h = await owCrudos(pedir);
+  S.ow.cd = {}; S.ow.dFolder = {};
+  if (h) {
+    const cd = await readJSON(h, 'OC Walmart CD/oc_cd.json'); if (cd && cd.ocs) S.ow.cd = cd.ocs;
+    const dd = await sub(h, 'OC Walmart D');
+    if (dd) for await (const [n, fh] of dd.entries()) { if (fh.kind === 'file' && /^oc_\d{4}-\d{2}\.json$/.test(n)) { try { Object.assign(S.ow.dFolder, JSON.parse(await (await fh.getFile()).text()).ocs || {}); } catch (e) { } } }
+    S.ow.msg = '';
+  } else S.ow.msg = 'Sin acceso a la carpeta Crudos del Centro: sólo las OC a tienda de los últimos 75 días (sin las de CEDI).';
+  S.ow.leyendo = false; render();
+}
+function owLineas() {
+  const ls = (() => { try { return JSON.parse(localStorage.getItem('rz.ocWM.D') || '{}').ocs || {}; } catch (e) { return {}; } })();
+  const gl = (() => { try { return JSON.parse(localStorage.getItem('rz.glnWM') || '{}') || {}; } catch (e) { return {}; } })();
+  const D = Object.assign({}, S.ow.dFolder || {}, ls), out = [], W = S.ow;
+  for (const o of Object.values(D)) {
+    if (!o.cancel || o.cancel < W.desde || o.cancel > W.hasta) continue;
+    const s = +(o.tienda || gl[o.gln] || 0); if (!s) continue;
+    (o.lineas || []).forEach(([item, cant, costo]) => out.push({ po: o.po, canal: 'Directo', s, item: +item, cant, costo, cancel: o.cancel }));
+  }
+  for (const o of Object.values(S.ow.cd || {})) {
+    if (!o.cancel || o.cancel < W.desde || o.cancel > W.hasta || !o.dist) continue;
+    const cost = {}; (o.items || []).forEach(([it, , c]) => { cost[it] = c; });
+    for (const [item, pares] of Object.entries(o.dist)) (pares || []).forEach(([s, q]) => out.push({ po: o.po, canal: 'CrossDock', s: +s, item: +item, cant: q, costo: cost[item] || 0, cancel: o.cancel }));
+  }
+  return out;
+}
+const OW_COL = { 'Sobre pedido': '#E24B4A', 'Mínimo de empaque': '#EF9F27', 'Bajo pedido': '#378ADD', 'En línea': '#639922', 'Sin datos': '#888780' };
+const owTag = t => `<span class="tag" style="background:${OW_COL[t]}22;color:${OW_COL[t]};border:1px solid ${OW_COL[t]}55">${esc(t)}</span>`;
+function owSum(l) {
+  const o = { oc: 0, venta: 0, fcst: 0, conV: 0, conF: 0, sobre: 0, falta: 0, q: 0, qSobre: 0, n: l.length, pos: new Set() };
+  l.forEach(r => { o.oc += r.cant; o.q += r.cant * r.costo; o.pos.add(r.po); if (r.venta != null) { o.venta += r.venta; o.conV += r.cant; o.sobre += r.sobre; o.falta += r.falta; o.qSobre += r.sobre * r.costo; } if (r.fcst != null) { o.fcst += r.fcst; o.conF += r.cant; } });
+  o.rV = o.venta > 0 ? o.conV / o.venta : null; o.rF = o.fcst > 0 ? o.conF / o.fcst : null; o.nPo = o.pos.size;
+  return o;
+}
+function owDatos() {
+  const W = S.ow, all = Core.ocAnalisis(owLineas(), S.A, S.params);
+  const L = all.filter(r => (!W.canal || r.canal === W.canal) && (!W.clave || r.clave === W.clave) && (!W.tipo || r.tipo === W.tipo) && (!W.q || (String(r.s) + ' ' + (r.name || '')).toLowerCase().includes(W.q.toLowerCase())));
+  const grp = (f) => { const m = {}; L.forEach(r => { const k = f(r); (m[k] || (m[k] = [])).push(r); }); return m; };
+  const tiendas = Object.entries(grp(r => r.s)).map(([s, l]) => ({ s: +s, name: l[0].name, canal: l[0].canal, formato: l[0].formato, l, o: owSum(l), dev: l.reduce((a, r) => Math.max(a, r.devPct || 0), 0), devAlta: l.some(r => r.devAlta) }));
+  const claves = Object.entries(grp(r => r.clave)).map(([c, l]) => ({ c, l, o: owSum(l) }));
+  const tipos = Object.entries(grp(r => r.tipo)).map(([t, l]) => ({ t, l, o: owSum(l) }));
+  return { all, L, o: owSum(L), tiendas, claves, tipos };
+}
+function vOCwm() {
+  const W = S.ow;
+  if (W.cd == null && !W.leyendo) setTimeout(() => owLeer(false), 0);
+  const R = owDatos(), o = R.o;
+  const cab = `<div class="between"><div><div class="eyebrow">OC de Walmart leídas en Documentos · entrega (cancel date) del ${esc(fdate(W.desde))} al ${esc(fdate(W.hasta))}</div><h1>OC Walmart</h1></div>
+   <div class="chips"><button class="btn ghost" data-act="owLeer">${W.leyendo ? 'Leyendo…' : 'Volver a leer'}</button><button class="btn" data-act="owExcel"${R.L.length ? '' : ' disabled'}>Exportar Excel</button></div></div>
+   <div class="card pad filters" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
+    <label>Entrega del <input type="date" data-ow="desde" value="${W.desde}"></label><label>al <input type="date" data-ow="hasta" value="${W.hasta}"></label>
+    <label>Canal <select data-ow="canal"><option value="">Todos</option>${['Directo', 'CrossDock'].map(c => `<option${W.canal === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label>Clave <select data-ow="clave"><option value="">Todas</option>${[...new Set(R.all.map(r => r.clave))].sort().map(c => `<option${W.clave === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>Resultado <select data-ow="tipo"><option value="">Todos</option>${Object.keys(OW_COL).map(c => `<option${W.tipo === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label>Tienda <input type="text" data-ow="q" value="${esc(W.q)}" placeholder="número o nombre"></label>
+    ${W.msg ? `<span class="small muted">${esc(W.msg)} <a data-act="owPermiso">Dar acceso</a></span>` : ''}</div>`;
+  if (!R.all.length) return cab + `<div class="card pad">No hay OC con entrega en estas fechas. Suelta los PDF de OC de Walmart en <b>Documentos</b> del Centro (tiendas y CEDI) y vuelve a leer.</div>`;
+  if (W.tienda != null) return cab + owTienda(R);
+  const tol = S.params.general.ocTolPct != null ? S.params.general.ocTolPct : 30;
+  const ts = R.tiendas.slice().sort((a, b) => b.o.sobre - a.o.sobre);
+  const mins = R.tipos.find(x => x.t === 'Mínimo de empaque'), sobreP = R.tipos.find(x => x.t === 'Sobre pedido');
+  const sobreDev = R.L.filter(r => r.sobre > 0 && r.devAlta).reduce((a, r) => a + r.sobre, 0);
+  const ins = [];
+  if (o.sobre > 0) ins.push(`<b>${fmt(o.sobre)} u.</b> (${pct(o.conV ? o.sobre / o.conV : null, 1)} de lo pedido) vienen arriba de la venta esperada del ciclo${o.qSobre ? ' · Q' + fmt(o.qSobre) + ' a costo' : ''}.`);
+  if (mins && mins.o.oc) ins.push(`${fmt(mins.l.length)} líneas son el <b>mínimo de empaque</b> en tiendas que venden menos que eso en el ciclo: ${fmt(mins.l.reduce((a, r) => a + r.sobre, 0))} u. de sobre pedido que no se corrigen con FCST.`);
+  if (sobreDev > 0) ins.push(`${fmt(sobreDev)} u. del sobre pedido van a tiendas × clave con <b>devolución alta</b> (≥ ${S.params.general.devAltaPct}%): ahí la OC alimenta la devolución.`);
+  const top = ts.filter(x => x.o.sobre > 0).slice(0, 3); if (top.length) ins.push('Más sobre pedido: ' + top.map(x => `<a data-owtienda="${x.s}">${x.s} ${esc(x.name || '')}</a> (${fmt(x.o.sobre)} u.)`).join(', ') + '.');
+  if (o.rF != null) ins.push(`Las OC traen ${pct(o.rF, 0)} de lo que dice el FCST para esos días${o.rF > 1 + tol / 100 ? ': piden más que su propio pronóstico (inventario de seguridad, mínimos o ajustes).' : '.'}`);
+  const kpi = (l, v, s, c) => `<div class="card kpi"><div class="l">${l}</div><div class="v"${c ? ` style="color:${c}"` : ''}>${v}</div>${s ? `<div class="s small muted">${s}</div>` : ''}</div>`;
+  const fila = x => `<tr class="click" data-owtienda="${x.s}"><td>${x.s} ${esc(x.name || '')}</td><td class="small">${esc(x.canal)}</td><td class="r">${x.o.nPo}</td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${x.o.fcst ? fmt(x.o.fcst, 0) : '—'}</td><td class="r">${pct(x.o.rV, 0)}</td><td class="r">${pct(x.o.rF, 0)}</td><td class="r" style="color:${x.o.sobre ? '#E24B4A' : ''}">${fmt(x.o.sobre)}</td><td class="r">${x.o.qSobre ? fmt(x.o.qSobre) : '—'}</td><td class="r">${x.dev ? pct(x.dev, 1) : '—'}</td></tr>`;
+  return cab + `
+   <section class="card pad"><h2>Lo que hay que ver</h2><ul class="ins">${ins.map(t => `<li>${t}</li>`).join('')}</ul>
+   <p class="small muted" style="margin:6px 0 0">Venta del ciclo = demanda semanal de la combinación (la de Resumen) repartida por día, desde la entrega hasta la siguiente según la frecuencia de la tienda. Sobre pedido: la OC pasa la venta del ciclo en más de ${tol}% y de ${S.params.general.desvMinU} u. (o del empaque). Lo de CrossDock sale de la distribución por tienda de la OC de CEDI.</p></section>
+   <div class="kpis">
+    ${kpi('OC', fmt(o.nPo), fmt(R.tiendas.length) + ' tiendas')}
+    ${kpi('Pedido', fmt(o.oc) + ' u.', o.q ? 'Q' + fmt(o.q) + ' a costo' : '')}
+    ${kpi('Venta esperada del ciclo', fmt(o.venta, 0) + ' u.', 'OC ÷ venta: ' + pct(o.rV, 0), o.rV > 1 + tol / 100 ? '#E24B4A' : '')}
+    ${kpi('FCST del ciclo', o.fcst ? fmt(o.fcst, 0) + ' u.' : '—', 'OC ÷ FCST: ' + pct(o.rF, 0))}
+    ${kpi('Sobre pedido', fmt(o.sobre) + ' u.', pct(o.conV ? o.sobre / o.conV : null, 1) + ' de lo pedido' + (o.qSobre ? ' · Q' + fmt(o.qSobre) : ''), o.sobre ? '#E24B4A' : '')}
+    ${kpi('Bajo pedido', fmt(o.falta) + ' u.', 'venta del ciclo que la OC no cubre')}
+   </div>
+   <div class="g2">
+    <section class="card"><div class="pad"><h2>Resultado por línea</h2></div><div class="tw"><table><thead><tr><th>Resultado</th><th class="r">Líneas</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">Sobre</th></tr></thead><tbody>
+     ${R.tipos.sort((a, b) => b.o.oc - a.o.oc).map(x => `<tr class="click" data-owtipo="${esc(x.t)}"><td>${owTag(x.t)}</td><td class="r">${fmt(x.l.length)}</td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${fmt(x.o.sobre)}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="card"><div class="pad"><h2>Por clave</h2></div><div class="tw"><table><thead><tr><th>Clave</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre</th></tr></thead><tbody>
+     ${R.claves.sort((a, b) => b.o.sobre - a.o.sobre).map(x => `<tr class="click" data-owclave="${esc(x.c)}"><td><b>${esc(x.c)}</b></td><td class="r">${fmt(x.o.oc)}</td><td class="r">${fmt(x.o.venta, 0)}</td><td class="r">${pct(x.o.rV, 0)}</td><td class="r">${pct(x.o.rF, 0)}</td><td class="r">${fmt(x.o.sobre)}</td></tr>`).join('')}</tbody></table></div></section>
+   </div>
+   <section class="card"><div class="between pad" style="align-items:center"><h2>Tiendas · de más a menos sobre pedido</h2><span class="small muted">${ts.length} tiendas · toca una para ver sus OC por clave</span></div>
+   <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th class="r">OC</th><th class="r">Pedido</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">OC÷venta</th><th class="r">OC÷FCST</th><th class="r">Sobre u.</th><th class="r">Sobre Q</th><th class="r">Dev. 4 sem</th></tr></thead>
+   <tbody>${ts.slice(0, 80).map(fila).join('')}</tbody></table></div>${ts.length > 80 ? `<div class="pager muted">Mostrando 80 de ${ts.length}. Usa los filtros para acotar.</div>` : ''}</section>`;
+}
+function owTienda(R) {
+  const x = R.tiendas.find(t => t.s === S.ow.tienda);
+  if (!x) return `<div class="card pad">Sin OC para esa tienda con estos filtros. <a data-act="owVolver">Volver</a></div>`;
+  const l = x.l.slice().sort((a, b) => a.cancel < b.cancel ? -1 : a.cancel > b.cancel ? 1 : a.clave < b.clave ? -1 : 1);
+  return `<div class="between" style="margin-top:6px"><div><div class="eyebrow"><a data-act="owVolver">OC Walmart</a> › Tienda</div><h2 style="margin:4px 0">${x.s} ${esc(x.name || '')} <span class="small muted">${esc(x.canal)}${x.formato ? ' · ' + esc(x.formato) : ''}</span></h2></div><button class="btn ghost" data-act="owVolver">Volver</button></div>
+   <div class="kpis"><div class="card kpi"><div class="l">OC</div><div class="v">${x.o.nPo}</div></div><div class="card kpi"><div class="l">Pedido</div><div class="v">${fmt(x.o.oc)}</div></div><div class="card kpi"><div class="l">Venta ciclo</div><div class="v">${fmt(x.o.venta, 0)}</div></div><div class="card kpi"><div class="l">OC ÷ venta</div><div class="v">${pct(x.o.rV, 0)}</div></div><div class="card kpi"><div class="l">Sobre pedido</div><div class="v" style="color:${x.o.sobre ? '#E24B4A' : ''}">${fmt(x.o.sobre)}</div></div></div>
+   <section class="card"><div class="tw"><table><thead><tr><th>Entrega</th><th>OC</th><th>Clave</th><th class="r">Pedido</th><th class="r">Ciclo (días)</th><th class="r">Venta ciclo</th><th class="r">FCST ciclo</th><th class="r">Empaque</th><th class="r">OH hoy</th><th class="r">Dev. 4 sem</th><th>Resultado</th><th></th></tr></thead><tbody>
+   ${l.map(r => `<tr><td>${esc(fdate(r.cancel))}</td><td class="small">${esc(r.po)}</td><td><b>${esc(r.clave)}</b></td><td class="r">${fmt(r.cant)}</td><td class="r">${r.ciclo || '—'}</td><td class="r">${r.venta == null ? '—' : fmt(r.venta, 1)}</td><td class="r">${r.fcst == null ? '—' : fmt(r.fcst, 1)}${r.sobreF ? ' <span title="Arriba del FCST" style="color:#E24B4A">▲</span>' : ''}</td><td class="r">${r.vnpk}</td><td class="r">${r.oh == null ? '—' : fmt(r.oh)}</td><td class="r">${r.devPct ? pct(r.devPct, 1) : '—'}</td><td>${owTag(r.tipo)}</td><td>${S.A && S.A.combos.some(c => c.key === r.s + '|' + r.clave) ? `<a data-det="${r.s}|${esc(r.clave)}">Detalle ›</a>` : ''}</td></tr>`).join('')}
+   </tbody></table></div></section>`;
+}
+async function owExcel() {
+  const R = owDatos(), wb = new ExcelJS.Workbook();
+  const hoja = (nombre, head, rows) => { const ws = wb.addWorksheet(nombre); ws.addRow(head); rows.forEach(r => ws.addRow(r)); ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } }; head.forEach((h, i) => { ws.getColumn(i + 1).width = Math.max(10, String(h).length + 2); }); ws.views = [{ state: 'frozen', ySplit: 1 }]; return ws; };
+  const p = v => v == null ? null : Math.round(v * 10000) / 10000, r1 = v => v == null ? null : Math.round(v * 10) / 10;
+  hoja('Por tienda', ['Tienda', 'Nombre', 'Canal', 'OC', 'Pedido', 'Venta ciclo', 'FCST ciclo', 'OC/venta', 'OC/FCST', 'Sobre u', 'Sobre Q', 'Bajo u', 'Dev 4 sem'],
+    R.tiendas.sort((a, b) => b.o.sobre - a.o.sobre).map(x => [x.s, x.name, x.canal, x.o.nPo, x.o.oc, r1(x.o.venta), r1(x.o.fcst), p(x.o.rV), p(x.o.rF), r1(x.o.sobre), Math.round(x.o.qSobre * 100) / 100, r1(x.o.falta), p(x.dev)]));
+  hoja('Por clave', ['Clave', 'Pedido', 'Venta ciclo', 'FCST ciclo', 'OC/venta', 'OC/FCST', 'Sobre u', 'Bajo u'], R.claves.map(x => [x.c, x.o.oc, r1(x.o.venta), r1(x.o.fcst), p(x.o.rV), p(x.o.rF), r1(x.o.sobre), r1(x.o.falta)]));
+  hoja('Detalle', ['Entrega', 'OC', 'Canal', 'Tienda', 'Nombre', 'Clave', 'Item', 'Pedido', 'Costo', 'Ciclo días', 'Venta ciclo', 'FCST ciclo', 'Empaque', 'OH hoy', 'Dev 4 sem', 'Resultado', 'Arriba FCST'],
+    R.L.map(r => [r.cancel, r.po, r.canal, r.s, r.name, r.clave, r.item, r.cant, r.costo, r.ciclo, r.venta, r.fcst, r.vnpk, r.oh, p(r.devPct), r.tipo, r.sobreF ? 'Sí' : '']));
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf])); a.download = 'OC Walmart ' + S.ow.desde + ' al ' + S.ow.hasta + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
 /* ---------- eventos de la interfaz ---------- */
 document.addEventListener('click', async e => {
+  if (S.view === 'ocwm') {
+    const ot = e.target.closest('[data-owtienda]'); if (ot && !e.target.closest('button,select,input')) { S.ow.tienda = +ot.dataset.owtienda; render(); window.scrollTo(0, 0); return; }
+    const oc = e.target.closest('[data-owclave]'); if (oc) { S.ow.clave = oc.dataset.owclave; render(); return; }
+    const op = e.target.closest('[data-owtipo]'); if (op) { S.ow.tipo = op.dataset.owtipo; render(); return; }
+    const da = e.target.closest('[data-act]'); const ac = da && da.dataset.act;
+    if (ac === 'owVolver') { S.ow.tienda = null; render(); return; }
+    if (ac === 'owLeer') { await owLeer(true); return; }
+    if (ac === 'owPermiso') { await owLeer(true); return; }
+    if (ac === 'owExcel') { busy(true, 'Armando el reporte…'); try { await owExcel(); } catch (er) { toast('Error al exportar: ' + er.message, 6000); } busy(false); return; }
+  }
   if (S.view === 'devol') {
     const dt = e.target.closest('[data-dvtienda]'); if (dt && !e.target.closest('button,select,input')) { S.dv.tienda = +dt.dataset.dvtienda; S.dv.fclave = null; render(); window.scrollTo(0, 0); return; }
     const dc = e.target.closest('[data-dvclave]'); if (dc && !e.target.closest('button,select,input')) { S.dv.fclave = dc.dataset.dvclave; S.dv.tienda = null; S.dv.lista = null; render(); window.scrollTo(0, 0); return; }
@@ -2208,6 +2408,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.filt) { S.filt[el.dataset.filt] = el.type === 'checkbox' ? el.checked : el.value; S.page = 1; render(); return; }
   if (el.dataset.act === 'goto') { S.detKey = el.value; render(); return; }
+  if (el.dataset.ow) { S.ow[el.dataset.ow] = el.value; if (S.ow.desde > S.ow.hasta) { const t = S.ow.desde; S.ow.desde = S.ow.hasta; S.ow.hasta = t; } render(); return; }
   if (el.dataset.dv && el.dataset.dv !== 'tiendaQ') { S.dv[el.dataset.dv] = el.dataset.dv === 'sem' ? +el.value : el.value; render(); return; }
   if (el.dataset.act === 'cediDate') { S.ocCediDate = el.value; render(); return; }
   if (el.dataset.ocIncl) { const k = el.dataset.ocIncl, c = S.A.combos.find(x => x.key === k); if (c.estado === 'rojo') (S.ocEdits[k] || (S.ocEdits[k] = {})).incl = el.checked; else if (!el.checked) S.ocExtra = S.ocExtra.filter(x => x.key !== k); saveDraft(); render(); return; }
