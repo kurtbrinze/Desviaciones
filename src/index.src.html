@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.19';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.20';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -74,6 +74,9 @@ td.zero{background:var(--rbg);color:var(--rtx);font-weight:700}td.ocd{box-shadow
 .busy{position:fixed;inset:0;background:rgba(245,245,243,.7);display:none;align-items:center;justify-content:center;z-index:8;font-weight:600}
 .pager{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;flex-wrap:wrap;gap:8px;font-size:13px}
 @media (max-width:700px){#nav{max-width:none;flex-basis:100%}#main{padding:20px 16px}}
+
+.detbar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.detbar .btn{flex:0 0 auto}
 </style>
 <style id="rz-tema-oscuro" data-rz-tema="oscuro" media="screen">/* Tema Rinze · oscuro (copia de los estilos con los colores del tema; sólo pantalla) */
 @media screen{
@@ -262,7 +265,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <script>/*__PLANTILLAWM__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.2026.19';
+const VERSION = 'V.2026.20';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -650,9 +653,12 @@ function vResumen() {
    </section>
   `;
 }
+/* Navegación del detalle: con un item elegido se recorren sólo sus tiendas (en el orden de Resumen). */
 function curDet() {
-  const L = filtered(); let c = S.A.combos.find(x => x.key === S.detKey);
-  if (!c) { c = L[0] || S.A.combos[0]; S.detKey = c && c.key; }
+  let L = filtered();
+  if (S.detItem) { const L2 = L.filter(x => x.clave === S.detItem); L = L2.length ? L2 : S.A.combos.filter(x => x.clave === S.detItem); }
+  let c = S.A.combos.find(x => x.key === S.detKey);
+  if (!c || (S.detItem && c.clave !== S.detItem)) { c = L[0] || S.A.combos[0]; S.detKey = c && c.key; }
   return { c, L };
 }
 function vDetalle() {
@@ -665,13 +671,17 @@ function vDetalle() {
   const inOC = c.estado === 'rojo' ? ed.incl !== false : !!S.ocExtra.find(x => x.key === c.key);
   const proj = c.proj.slice(0, 14);
   const projRow = (lbl, f, cls) => `<tr><td style="text-align:left" class="${cls || 'muted'}">${lbl}</td>${proj.map(p => f(p)).join('')}</tr>`;
+  const claves = [...new Set(S.A.combos.map(x => x.clave))].sort();
   return `
-  <div class="between"><div><div class="eyebrow"><a data-view="resumen">Resumen</a> › Detalle de combinación ${idx >= 0 ? '· ' + (idx + 1) + ' de ' + L.length : ''}</div>
-  <h1>${c.s} ${esc(c.name)} · ${esc(c.clave)} ${esc(c.desc)}</h1>
-  <div class="small muted" style="margin-top:6px">Item ${c.item} · ${c.canal} · Vendor ${c.st === 33 ? S.params.vendor.base9 + c.seq : S.params.vendor.base9 + '0'} · ${c.vendedor ? 'Vendedor: ' + esc(c.vendedor) + ' · ' : ''}${diasTxt}${c.mant ? ' · Walmart reporta item ' + c.dssItems.join(', ') : ''}</div></div>
-  <div class="chips"><span class="tag ${c.estado}" style="font-size:13px;padding:6px 12px">${ESTADO_TXT[c.estado]}${c.quiebre ? ' · quiebre ' + fdate(c.quiebre) : ''}</span>
-  <button class="btn ghost" data-act="nav" data-d="-1" aria-label="Combinación anterior" ${idx <= 0 ? 'disabled' : ''}>‹</button><button class="btn ghost" data-act="nav" data-d="1" aria-label="Combinación siguiente" ${idx < 0 || idx >= L.length - 1 ? 'disabled' : ''}>›</button>
-  <select aria-label="Ir a combinación" data-act="goto" style="max-width:260px">${L.slice(0, 400).map(x => `<option value="${esc(x.key)}" ${x.key === c.key ? 'selected' : ''}>${x.s} ${esc(x.name)} · ${esc(x.clave)}</option>`).join('')}</select></div></div>
+  <div class="eyebrow"><a data-view="resumen">Resumen</a> › Detalle de combinación ${idx >= 0 ? '· ' + (idx + 1) + ' de ' + L.length + (S.detItem ? ' tiendas con ' + esc(S.detItem) : '') : ''}</div>
+  <div class="detbar">
+   <span class="tag ${c.estado}" style="font-size:13px;padding:6px 12px;width:210px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto" title="${esc(ESTADO_TXT[c.estado] + (c.quiebre ? ' · quiebre ' + fdate(c.quiebre) : ''))}">${ESTADO_TXT[c.estado]}${c.quiebre ? ' · quiebre ' + fdate(c.quiebre) : ''}</span>
+   <button class="btn ghost" data-act="nav" data-d="-1" aria-label="Anterior" ${idx <= 0 ? 'disabled' : ''}>‹</button><button class="btn ghost" data-act="nav" data-d="1" aria-label="Siguiente" ${idx < 0 || idx >= L.length - 1 ? 'disabled' : ''}>›</button>
+   <label class="small muted" style="display:flex;align-items:center;gap:6px;flex:0 0 auto">Item <select aria-label="Item" data-act="detItem" style="width:170px"><option value="">Todos</option>${claves.map(k => `<option value="${esc(k)}" ${S.detItem === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
+   <label class="small muted" style="display:flex;align-items:center;gap:6px;flex:0 0 auto">${S.detItem ? 'Tienda' : 'Combinación'} <select aria-label="Ir a ${S.detItem ? 'tienda' : 'combinación'}" data-act="goto" style="width:320px">${L.slice(0, 600).map(x => `<option value="${esc(x.key)}" ${x.key === c.key ? 'selected' : ''}>${x.s} ${esc(x.name)}${S.detItem ? '' : ' · ' + esc(x.clave)}</option>`).join('')}</select></label>
+  </div>
+  <h1 style="margin-top:12px">${c.s} ${esc(c.name)} · ${esc(c.clave)} ${esc(c.desc)}</h1>
+  <div class="small muted" style="margin-top:6px">Item ${c.item} · ${c.canal} · Vendor ${c.st === 33 ? S.params.vendor.base9 + c.seq : S.params.vendor.base9 + '0'} · ${c.vendedor ? 'Vendedor: ' + esc(c.vendedor) + ' · ' : ''}${diasTxt}${c.mant ? ' · Walmart reporta item ' + c.dssItems.join(', ') : ''}</div>
   <div class="row">
    <section class="card pad" style="flex:3 1 620px;min-width:0"><div class="between" style="align-items:center"><h2>Venta real vs FCST · historia y próximas semanas</h2><span class="small muted">Barras: venta · Línea: FCST Walmart · Punteada: demanda estimada (con eventos)</span></div>
    <div style="position:relative;height:300px;margin-top:12px"><canvas id="chart" role="img" aria-label="Venta semanal, forecast de Walmart y demanda estimada"></canvas></div></section>
@@ -1736,6 +1746,13 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.filt) { S.filt[el.dataset.filt] = el.type === 'checkbox' ? el.checked : el.value; S.page = 1; render(); return; }
   if (el.dataset.act === 'goto') { S.detKey = el.value; render(); return; }
+  if (el.dataset.act === 'detItem') {
+    /* al elegir item se queda en la misma tienda si la tiene; si no, va a la primera tienda de ese item */
+    S.detItem = el.value || null;
+    const cur = S.A.combos.find(x => x.key === S.detKey);
+    if (S.detItem && cur && cur.clave !== S.detItem) { const m = S.A.combos.find(x => x.s === cur.s && x.clave === S.detItem); if (m) S.detKey = m.key; }
+    render(); return;
+  }
   if (el.dataset.ow) { S.ow[el.dataset.ow] = el.value; if (S.ow.desde > S.ow.hasta) { const t = S.ow.desde; S.ow.desde = S.ow.hasta; S.ow.hasta = t; } render(); return; }
   if (el.dataset.dv && el.dataset.dv !== 'tiendaQ') { S.dv[el.dataset.dv] = el.dataset.dv === 'sem' ? +el.value : el.value; render(); return; }
   if (el.dataset.act === 'cediDate') { S.ocCediDate = el.value; render(); return; }
