@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.18';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.19';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -258,9 +258,11 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <script>/*__CHART__*/</script>
 <script>/*__EXCELJS__*/</script>
 <script>/*__CORE__*/</script>
+<script>/*__JSZIP__*/</script>
+<script>/*__PLANTILLAWM__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.2026.18';
+const VERSION = 'V.2026.19';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1357,6 +1359,11 @@ async function exportFcstWM() {
   const wk = w => 'WK' + String(w % 100).padStart(2, '0');
   const CQ = fcCostoQ(), pos = [], neg = [], calc = [];
   const VN = {}; ((S.data && S.data.dss && S.data.dss.rows) || []).forEach(r => { if (r.vnpk) VN[r.s + '|' + r.i] = r.vnpk; });
+  /* para el libro de Walmart: 18 semanas de venta por tienda × item (de la Venta Semanal cargada) */
+  const HW = (S.A.ventaWeeks || []).slice(0, 18).reverse();
+  const OFF = 18 - HW.length;   // la más reciente siempre en VTA_LW1
+  const VT = {}; HW.forEach((w, i) => { const v = S.data.venta && S.data.venta[w]; if (v) v.rows.forEach(r => { const k = r.s + '|' + r.i; (VT[k] || (VT[k] = new Array(18).fill(null)))[OFF + i] = (VT[k][OFF + i] || 0) + (r.pos || 0); }); });
+  const wmPos = [], wmNeg = [], wmCalc = [];
   for (const l of L) {
     const c = l.c, it = S.params.items[c.clave] || {}, u = Object.fromEntries(c.uplifts.map(x => [x.L, x.pct]));
     const uxe = VN[c.s + '|' + c.item] || c.vnpk || 1, cq = CQ['i' + c.item] || CQ['c' + c.clave] || 0, cu = Math.round(cq / tc * 1000000) / 1000000;
@@ -1371,6 +1378,12 @@ async function exportFcstWM() {
       N.push(Math.round(p * 100) / 100); NU.push(Math.round(f * p / 100));
     }
     const base = [res, it.cid || '', 'STORE', c.s, null];
+    if (P.some(v => v > 0)) wmPos.push({ res, cid: it.cid || '', store: c.s, lifts: P, name: c.name, uxe, costo: cu });
+    if (N.some(v => v < 0)) wmNeg.push({ cid: it.cid || '', store: c.s, pct: N, units: NU, name: c.name, uxe, precioCaja: Math.round(cu * uxe * 1000000) / 1000000 });
+    wmCalc.push({ res, depto: V.depto || null, categoria: V.categoria || null, formato: c.formato || '', vndr9: (V.base9 || '') + String(c.seq || 0), vendor: c.st === 33 ? V.nombreCedi : V.nombreDirecta,
+      item: c.item, cid: it.cid || '', desc: c.desc, store: c.s, name: c.name, tipo: c.st, whpk: uxe, aprov: c.canal, hist: VT[c.s + '|' + c.item] || new Array(18).fill(null),
+      oh: c.oh, it: c.it, iw: c.iw, oo: c.oo, doh: c.cov, fcstLW: null, fcstTW: c.fcstW[S.A.week] == null ? null : Math.round(c.fcstW[S.A.week] * 100) / 100,
+      fcst: W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), lifts: P });
     if (P.some(v => v > 0)) {
       const tot = P.reduce((a, b) => a + b, 0);
       pos.push([...base, 'NUMBER', ...P, tot, Math.round(tot / uxe * 100) / 100, c.s, c.name, uxe, cu, ...P.map(v => Math.round(v * cu * 100) / 100), ...P.map(v => Math.round(v / uxe * 100) / 100), ...P.map(v => v > 0.1 ? 1 : 0)]);
@@ -1381,6 +1394,18 @@ async function exportFcstWM() {
     }
     calc.push([res, c.canal, c.s, c.name, c.item, it.cid || '', c.clave, c.desc, uxe, ...c.hist.map(h => h.pos), c.oh, c.it, c.iw, c.oo, ...W.map(w => c.fcstW[w] == null ? null : Math.round(c.fcstW[w] * 100) / 100), l.base, ...fin, c.motivo, cq || null, cu || null]);
   }
+  /* Si en Ajuste FCST está el libro de Walmart (Sugerido_de_ajuste_GT.xlsx), se llena ése sin cambiarle el formato. */
+  let modelo = null;
+  try { const af = await sub(S.dir, 'Ajuste FCST'); if (af) for await (const [n, h] of af.entries()) if (h.kind === 'file' && /^Sugerido_de_ajuste.*\.xlsx$/i.test(n) && !n.startsWith('~$')) { modelo = { n, f: await h.getFile() }; break; } } catch (e) { }
+  const nameWM = 'Sugerido de ajuste GT ' + mdy(Core.ymd(new Date())) + '.xlsx';
+  const sinCostoWM = L.filter(l => !(CQ['i' + l.c.item] || CQ['c' + l.c.clave])).length;
+  if (modelo) {
+    const out = await PlantillaWM.llenar(JSZip, await modelo.f.arrayBuffer(), { weeks: W, histWeeks: new Array(OFF).fill(null).concat(HW), pos: wmPos, neg: wmNeg, calc: wmCalc });
+    await writeFile(S.dir, 'Ajuste FCST/Solicitudes/' + nameWM, out);
+    toast('Llené el libro de Walmart (' + modelo.n + ') → Ajuste FCST\\Solicitudes\\' + nameWM + ' · ' + wmPos.length + ' con lift positivo, ' + wmNeg.length + ' con baja' + (sinCostoWM ? ' · ' + sinCostoWM + ' sin costo' : '') + '. Al abrirlo, Excel recalcula y actualiza el Resumen.', 9000);
+    return;
+  }
+  toast('No encontré Sugerido_de_ajuste_GT.xlsx en la carpeta Ajuste FCST: armé el libro con el mismo formato de columnas.', 7000);
   const F = S.params.formato, hx = v => 'FF' + String(v || '000000').replace('#', '').toUpperCase();
   const wb = new ExcelJS.Workbook(); wb.creator = 'Análisis Desviaciones';
   const hoja = (nombre, filasCab, filas) => {
@@ -1496,8 +1521,10 @@ function vParam() {
    <h2 style="margin:22px 0 14px">Sugerido de ajuste de FCST (formato Walmart)</h2><div class="grid1" style="grid-template-columns:1fr 260px">
    <span>Resurtidor de Walmart (columna Resurtidor)</span><input type="text" data-p="vendor.resurtidor" data-txt="1" value="${esc(P.vendor.resurtidor || '')}">
    <span>Tipo de cambio (Q por US$) para Costo US$</span><input type="number" step="any" data-p="vendor.tipoCambio" value="${esc(P.vendor.tipoCambio || 7.7)}">
-   <span>Tope de baja por semana (%)</span><input type="number" step="any" data-p="vendor.topeNegativo" value="${esc(P.vendor.topeNegativo || 20)}"></div>
-   <div class="small muted" style="margin-top:10px">Costo = costo de la OC de Walmart más reciente del item (Documentos); si no hay, precio del crudo semanal de bodega sin IVA. UXE = VNPK del RTL.</div></section>`;
+   <span>Tope de baja por semana (%)</span><input type="number" step="any" data-p="vendor.topeNegativo" value="${esc(P.vendor.topeNegativo || 20)}">
+   <span>Depto (columna DEPTO del cálculo)</span><input type="text" data-p="vendor.depto" data-txt="1" value="${esc(P.vendor.depto || '')}">
+   <span>Categoría (columna CATEGORIA del cálculo)</span><input type="text" data-p="vendor.categoria" data-txt="1" value="${esc(P.vendor.categoria || '')}"></div>
+   <div class="small muted" style="margin-top:10px">Se llena el libro Sugerido_de_ajuste_GT.xlsx que esté en la carpeta Ajuste FCST, sin cambiarle formato. Costo = costo de la OC de Walmart más reciente del item (Documentos); si no hay, precio del crudo semanal de bodega sin IVA. UXE = VNPK del RTL.</div></section>`;
   if (t === 'excel') { const F = P.formato, col = (k, l) => `<span>${l}</span><input type="color" data-p="formato.${k}" data-txt="1" data-hex="1" value="#${esc(F[k])}" style="width:100%;height:36px;padding:2px">`;
     body = `<div class="row"><section class="card pad" style="flex:1 1 360px;max-width:520px"><h2 style="margin-bottom:6px">Formato de los reportes de Excel</h2><div class="small muted" style="margin-bottom:14px">Se aplica a OC Directas, OC CEDI y Ajuste FCST. Basado en tu primera solicitud de OC manual.</div>
     <div class="grid1" style="grid-template-columns:1fr 160px"><span>Fuente</span><input type="text" data-p="formato.font" data-txt="1" value="${esc(F.font)}">
