@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.22';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.23';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -1212,7 +1212,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.22';
+const VERSION = 'V.2026.23';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1382,8 +1382,9 @@ async function actualizar(force) {
         else { if (!cur.itemD) cur.itemD = parsed[k].itemD; if (!cur.itemC) cur.itemC = parsed[k].itemC; }
       }
       masters.stores = Core.parseStrData(sheetRows(wb, wb.SheetNames.find(n => /str/i.test(n))) || []);
+      aplicarMaestroWM(masters);
       log('Maestro de ' + (nbr ? 'tiendas' : 'items y tiendas') + ': ' + dit[0].name + ' · ' + (nbr ? '' : Object.keys(parsed).length + ' claves, ') + Object.keys(masters.stores).length + ' tiendas');
-    } else log('⚠ No encontré "Data Item y Tienda" en Excel YF');
+    } else { log('⚠ No encontré "Data Item y Tienda" en Excel YF'); aplicarMaestroWM(masters); }
     masters.items = S.params.items;
     const fqd = await sub(S.dir, 'Frecuencias');
     const fqFiles = []; for (const h of await xlsxFiles(fqd)) fqFiles.push({ h, f: await h.getFile() });
@@ -1862,14 +1863,24 @@ function vFcst() {
 /* Canal de distribución de la tienda: Directo o CrossDock (CEDI). Manda el STR TYPE vigente de
    Parámetros, después el maestro de tiendas (STR_Data) y la historia de las DB anuales. */
 function canalTienda(s) {
+  const W = (maestroWM() || {})[s]; if (W && +W.tipo === 33) return 'CrossDock'; if (W && +W.tipo === 37) return 'Directo';
   const o = (S.params.stores || {})[s] || {}, D = S.data || {}, m = ((D.masters || {}).stores || {})[s] || {}, h = ((D.hist || {}).tiendas || {})[s] || {};
   const t = +o.type || +m.type; if (t === 33) return 'CrossDock'; if (t === 37) return 'Directo';
   const c = String(m.canal || h.canal || ''); if (/cross|cedi|33/i.test(c)) return 'CrossDock'; if (c) return 'Directo';
   return '';
 }
 const canalCombo = c => canalTienda(c.s) || (c.canal === 'CEDI' ? 'CrossDock' : c.canal ? 'Directo' : '');
-/* Deja el maestro de tiendas a las demás apps del centro (Resumen de Rutas). */
+/* Maestro de tiendas único del Centro: lo lleva Walmart Análisis (módulo Tiendas) y lo deja en
+   localStorage rz.tiendasWM con la marca rz.tiendasWM.maestro. Si existe, manda sobre el STR_Data. */
+function maestroWM() { try { return localStorage.getItem('rz.tiendasWM.maestro') ? JSON.parse(localStorage.getItem('rz.tiendasWM') || 'null') : null; } catch (e) { return null; } }
+function aplicarMaestroWM(masters) {
+  const W = maestroWM(); if (!W) return;
+  masters.stores = masters.stores || {};
+  for (const [s, t] of Object.entries(W)) masters.stores[s] = Object.assign({}, masters.stores[s] || {}, { s: +s, canal: t.canal || '', type: +t.tipo || null, formato: t.formato || '', nombre: t.nombre || '', gln: t.gln || '', estado: t.estado || '' });
+}
+/* Sin el maestro del Centro, deja el de aquí a las demás apps (Resumen de Rutas). */
 function publicarTiendas() {
+  if (maestroWM()) return;
   try {
     const D = S.data || {}, m = (D.masters || {}).stores || {}, h = (D.hist || {}).tiendas || {}, out = {};
     for (const s of new Set([...Object.keys(m), ...Object.keys(h)])) { const c = canalTienda(s); out[s] = { nombre: (m[s] || {}).nombre || (h[s] || {}).name || '', formato: (m[s] || {}).formato || (h[s] || {}).formato || '', canal: c }; }
