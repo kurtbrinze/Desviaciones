@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.24';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.25';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -266,7 +266,7 @@ table.heat td.c,table.heat th.c{text-align:center;font-size:12px;min-width:46px}
 <script>/*__PLANTILLAWM__*/</script>
 <script>
 'use strict';
-const VERSION = 'V.2026.24';
+const VERSION = 'V.2026.25';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -533,6 +533,8 @@ function analizar() {
   S.track = Core.trackOC(S.solicitudes, S.data.fr, S.params);
   if (!S.ocCediDate) S.ocCediDate = Core.ymd(Core.addDays(Core.parseISO(S.A.t0), S.params.general.cancelCedi));
   publicarResumen();
+  /* Walmart Análisis muestra el Resumen semanal y el Detalle con estos mismos datos (mismo sitio). */
+  try { idb.set('snap', { data: S.data, solicitudes: S.solicitudes, status: S.status, at: Date.now() }); } catch (e) { }
 }
 /* Resumen para la tarjeta de Desviaciones en el Centro de Control: Fill Rate
    de la última semana contra el objetivo (y la anterior, para la flecha),
