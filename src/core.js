@@ -384,6 +384,8 @@ Core.analyze = function (data) {
     const st = storeType(r.s) || r.t;
     const so = P.stores[r.s] || {};
     if (so.estado === 'Inactiva') continue;
+    /* El maestro de tiendas manda: una tienda inactiva solo queda con su historia. */
+    if (storesM[r.s] && /inactiv/i.test(storesM[r.s].estado || '')) continue;
     const k = r.s + '|' + b.clave;
     const x = combos[k] || (combos[k] = {
       key: k, s: r.s, clave: b.clave, st, name: r.name, city: r.city, open: r.open, oh: 0, it: 0, iw: 0, oo: 0,
@@ -536,7 +538,7 @@ Core.analyze = function (data) {
     const seq = st === 33 ? (it.seqC || x.seqDss || 1) : 0;
     res.push({
       key: k, s: x.s, clave: x.clave, item: itemVig, st, canal: st === 33 ? 'CEDI' : 'Directa', seq,
-      name: fq.nombre || x.name, dssName: x.name, formato: sm.formato || fq.formato || '', vendedor: fq.vendedor || '',
+      name: sm.nombre || fq.nombre || x.name, dssName: x.name, formato: sm.formato || fq.formato || '', vendedor: st === 33 ? 'CEDI' : (fq.vendedor || ''),
       desc: it.desc, descOC: it.descOC || it.desc, codigoOC: it.codigoOC, vnpk: x.vnpk,
       oh: x.oh, it: x.it, iw: x.iw, oo: x.oo, dem: Math.round(dem * 10) / 10, demD: Math.round(demD * 100) / 100, demFuente,
       zeroDays, fcstW, fcst4: fcst4 == null ? null : Math.round(fcst4 * 10) / 10, hist: histRows, bias, sesgo, sesgoTxt,
@@ -569,7 +571,7 @@ Core.frSummary = function (fr, params) {
 };
 
 /* comparación frecuencias (archivo maestro) vs órdenes automáticas de Walmart */
-Core.compareFrecuencias = function (freq, frWeeks, params) {
+Core.compareFrecuencias = function (freq, frWeeks, params, stores) {
   const labels = Object.keys(frWeeks || {}).map(Number).sort((a, b) => b - a).slice(0, 4);
   const pat = {};
   for (const L of labels) for (const s in frWeeks[L].stores) {
@@ -580,7 +582,9 @@ Core.compareFrecuencias = function (freq, frWeeks, params) {
   const out = [];
   const name = a => a.map(d => DIA[d]).join('·');
   const all = new Set([...Object.keys(freq).filter(s => freq[s].type === 37), ...Object.keys(pat)]);
+  const sM = stores || {};
   for (const s of all) {
+    if (sM[s] && (/inactiv/i.test(sM[s].estado || '') || +sM[s].type === 33)) continue;
     const f = freq[s]; const off = num(((params.stores || {})[s] || {}).offset);
     const fd = f ? f.dias.map((v, d) => v ? d : -1).filter(d => d >= 0) : [];
     const exp = fd.map(d => (d + off) % 7).sort().join(',');
