@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.26';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.27';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -1057,7 +1057,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    se edita el XML de las hojas. Cada fila nueva copia los estilos de la primera fila de datos del modelo; los
    textos van como cadenas en línea; las fórmulas se escriben sin valor y Excel recalcula al abrir. La tabla
    dinámica de «Resumen» se actualiza sola al abrir (refreshOnLoad).
-   data = { weeks:[5 etiquetas AAAASS], histWeeks:[18 etiquetas, de LW18 a LW1], pos:[…], neg:[…], calc:[…] } */
+   data = { weeks:[5 etiquetas AAAASS], histWeeks:[13 etiquetas, LW13→LW1], tempWeeks:[5, mismas semanas del año pasado], tiposHist/tiposFut:['SEM NOR'|'SEM QUI'|'SEM FDM'], anioTemp, pos, neg, calc } */
 (function (root) {
   'use strict';
   const COLS = (() => { const a = []; for (let i = 0; i < 26 * 4; i++) a.push(i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26))); return a; })();
@@ -1161,28 +1161,40 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const cab2 = {}; for (let i = 0; i < nW; i++) cab2[L(5 + i)] = W[i] ? 'WK' + wk(W[i]) : '';
       await llenarHoja(zip, R['LIFT NEGATIVO CARGA'], 3, neg, { 2: cab2 }, 'U');
     }
-    /* ---- CALCULO POSITIVO (filas 22-26 cabecera, datos desde la 27) ---- */
+    /* ---- CALCULO POSITIVO (filas 22-26 cabecera, datos desde la 27) ----
+       P–T = TEMP: venta de las mismas 5 semanas del año pasado (data.tempWeeks); U–AG = últimas 13 semanas
+       (data.histWeeks, LW13 → LW1). Los promedios por tipo de semana (NOR / QUI / FDM) usan las columnas
+       que de verdad son de ese tipo (data.tiposHist). */
     let lastC = 26;
     if (R['CALCULO POSITIVO']) {
-      const H = data.histWeeks;   // 18, de LW18 a LW1
+      const H = data.histWeeks || [], T = data.tempWeeks || [], TH = data.tiposHist || [], TF = data.tiposFut || [];
+      const anioT = data.anioTemp || '';
+      const colsTipo = (re) => TH.map((t, i) => (re.test(t || '') ? L(20 + i) : null)).filter(Boolean);
+      const cNor = colsTipo(/NOR/), cQui = colsTipo(/QUI/), cPago = colsTipo(/QUI|FDM/);
+      const prom = (cs, n) => (cs.length ? { f: `IFERROR(AVERAGE(${cs.map((c) => c + n).join(',')}),0)` } : null);
       const calc = data.calc.map((p, k) => {
         const n = 27 + k, o = { A: p.res, B: p.depto, C: p.categoria, D: p.formato, E: p.vndr9, F: p.vendor, G: p.item, H: p.cid, I: p.desc, J: p.store, K: p.name, L: p.tipo, M: p.whpk, N: p.aprov, O: null };
-        for (let i = 0; i < 18; i++) o[L(15 + i)] = p.hist[i] == null ? null : p.hist[i];
+        for (let i = 0; i < 5; i++) o[L(15 + i)] = p.temp && p.temp[i] != null ? p.temp[i] : null;
+        for (let i = 0; i < 13; i++) o[L(20 + i)] = p.hist[i] == null ? null : p.hist[i];
         Object.assign(o, { AH: null, AI: null, AJ: p.oh, AK: p.it, AL: p.iw, AM: p.oo, AN: p.doh, AO: p.fcstLW, AP: p.fcstTW });
         for (let i = 0; i < nW; i++) o[L(42 + i)] = p.fcst[i] == null ? null : p.fcst[i];
         Object.assign(o, {
-          AV: { f: `AVERAGE(U${n},W${n},Y${n},AA${n},AC${n},AE${n})` }, AW: { f: `AVERAGE(V${n},Z${n},AD${n})` }, AX: { f: `AVERAGE(X${n},AB${n},AF${n},AG${n},V${n},Z${n},AD${n})` },
-          AY: { f: `AVERAGE(P${n}:T${n})` }, AZ: { f: `AVERAGE(U${n}:AG${n})` }, BA: { f: `MAX(U${n}:AG${n})` }, BB: { f: `BA${n}-AZ${n}` }, BC: { f: `IFERROR(BB${n}/M${n},0)` },
+          AV: prom(cNor, n), AW: prom(cQui, n), AX: prom(cPago, n),
+          AY: { f: `IFERROR(AVERAGE(P${n}:T${n}),0)` }, AZ: { f: `IFERROR(AVERAGE(U${n}:AG${n}),0)` }, BA: { f: `MAX(U${n}:AG${n})` }, BB: { f: `BA${n}-AZ${n}` }, BC: { f: `IFERROR(BB${n}/M${n},0)` },
           BD: { f: `IFERROR(BA${n}/AZ${n},0)` }, BE: { f: `SUM(BG${n}:BK${n})` }, BF: { f: `IFERROR(BE${n}/M${n},0)` },
         });
         /* PROPUESTA LIFT = lo que propone Desviaciones (sobre el FCST); FCST FINAL = FCST + lift */
         for (let i = 0; i < nW; i++) { o[L(58 + i)] = p.lifts[i] || 0; o[L(63 + i)] = { f: `${L(58 + i)}${n}+${L(42 + i)}${n}` }; }
         return o;
       });
-      const c24 = {};
-      for (let i = 0; i < 18; i++) c24[L(15 + i)] = H[i] != null ? H[i] : null;
-      for (let i = 0; i < nW; i++) { c24[L(42 + i)] = W[i] != null ? W[i] : null; c24[L(58 + i)] = W[i] != null ? W[i] : null; c24[L(63 + i)] = W[i] != null ? W[i] : null; }
-      lastC = await llenarHoja(zip, R['CALCULO POSITIVO'], 27, calc, { 24: c24 }, 'BP');
+      const c23 = { A: anioT || null }, c24 = {}, c25 = {}, c26 = { AY: 'TEMP ' + anioT };
+      for (let i = 0; i < 5; i++) { c24[L(15 + i)] = T[i] != null ? T[i] : null; c25[L(15 + i)] = 'TEMP ' + anioT; }
+      for (let i = 0; i < 13; i++) { c24[L(20 + i)] = H[i] != null ? H[i] : null; c25[L(20 + i)] = TH[i] || null; }
+      for (let i = 0; i < nW; i++) {
+        c24[L(42 + i)] = W[i] != null ? W[i] : null; c24[L(58 + i)] = W[i] != null ? W[i] : null; c24[L(63 + i)] = W[i] != null ? W[i] : null;
+        if (TF[i]) { c25[L(42 + i)] = TF[i]; c25[L(58 + i)] = TF[i]; c25[L(63 + i)] = TF[i]; }
+      }
+      lastC = await llenarHoja(zip, R['CALCULO POSITIVO'], 27, calc, { 23: c23, 24: c24, 25: c25, 26: c26 }, 'BP');
     }
     /* ---- CALCULO NEGATIVO: se quitan los datos de ejemplo ---- */
     if (R['CALCULO NEGATIVO']) await llenarHoja(zip, R['CALCULO NEGATIVO'], 27, [], null, null);
@@ -1217,7 +1229,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.26';
+const VERSION = 'V.2026.27';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
