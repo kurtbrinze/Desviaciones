@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
-<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.27';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
+<script>/* Versión de la app: el Centro de Control la muestra junto al nombre. */(function(){var V='V.2026.28';function m(){try{if(parent!==window)parent.postMessage({tipo:'cc:version',version:V},'*')}catch(_){}}addEventListener('message',function(e){if(e.data&&(e.data.tipo==='cc:pedirVersion'||e.data.tipo==='cc:mostrar'))m()});if(document.readyState==='loading')addEventListener('DOMContentLoaded',m);else m();})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Análisis Desviaciones · PANISA</title>
@@ -1229,13 +1229,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 </script>
 <script>
 'use strict';
-const VERSION = 'V.2026.27';
+const VERSION = 'V.2026.28';
 const $ = s => document.querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n == null || isNaN(n) ? '—' : Number(n).toLocaleString('es-GT', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (n, d = 0) => n == null || isNaN(n) ? '—' : fmt(n * 100, d) + '%';
-const fdate = s => { if (!s) return '—'; const d = Core.parseISO(s); return Core.DIA[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
-const wkTxt = L => { const w = Core.weekByLabel(L, S.params.fyOverrides); return 'S' + String(L % 100).padStart(2, '0') + ' (' + w.start.getDate() + '/' + (w.start.getMonth() + 1) + ')'; };
+/* Fechas en pantalla y reportes con el mes en letras: 11/DIC/2026 (archivos y Excel no cambian). */
+const MESES_TXT = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+const p2f = n => String(n).padStart(2, '0');
+const fHora = t => { const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : p2f(d.getDate()) + '/' + MESES_TXT[d.getMonth()] + '/' + d.getFullYear() + ' ' + p2f(d.getHours()) + ':' + p2f(d.getMinutes()); };
+const fDia = t => { if (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t)) { const [y, m, d] = t.split('-'); return d + '/' + MESES_TXT[+m - 1] + '/' + y; } const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : p2f(d.getDate()) + '/' + MESES_TXT[d.getMonth()] + '/' + d.getFullYear(); };
+const fdate = s => { if (!s) return '—'; const d = Core.parseISO(s); return Core.DIA[d.getDay()] + ' ' + d.getDate() + '/' + MESES_TXT[d.getMonth()]; };
+const wkTxt = L => { const w = Core.weekByLabel(L, S.params.fyOverrides); return 'S' + String(L % 100).padStart(2, '0') + ' (' + w.start.getDate() + '/' + MESES_TXT[w.start.getMonth()] + ')'; };
+const wkNum = L => { const w = Core.weekByLabel(L, S.params.fyOverrides); return 'S' + String(L % 100).padStart(2, '0') + ' (' + w.start.getDate() + '/' + (w.start.getMonth() + 1) + ')'; };
 const SRC = ['Venta Semanal', 'Devoluciones', 'Instock', 'FCST', 'RTL'];
 const KIND_TXT = { venta: 'Venta semanal', devoluciones: 'Devoluciones', instock: 'Instock 35 días', fcst: 'FCST', dss: 'RTL / DSS', fr: 'Fill Rate' };
 const ESTADO_TXT = { rojo: '● Rojo', amarillo: '▲ Amarillo', verde: '✓ Verde' };
@@ -1424,7 +1430,7 @@ async function actualizar(force) {
         if (kind === 'venta') { const p = Core.parseVenta(rows, ov); await writeJSON(datos, 'venta/' + p.week + '.json', p); info = 'semana ' + p.week; }
         else if (kind === 'devoluciones') { const p = Core.parseDevoluciones(rows, ov); await writeJSON(datos, 'devoluciones/' + p.week + '.json', p); info = 'semana ' + p.week; }
         else if (kind === 'instock') { const p = Core.parseInstock(rows); await writeJSON(datos, 'instock/' + stamp(p.requested) + '.json', p); info = p.desde + ' a ' + p.hasta; }
-        else if (kind === 'fcst') { const p = Core.parseFcst(rows, ov); await writeJSON(datos, 'fcst/' + stamp(p.requested) + '.json', p); info = 'solicitado ' + new Date(p.requested).toLocaleString('es-GT'); }
+        else if (kind === 'fcst') { const p = Core.parseFcst(rows, ov); await writeJSON(datos, 'fcst/' + stamp(p.requested) + '.json', p); info = 'solicitado ' + fHora(p.requested); }
         else if (kind === 'dss') { const p = Core.parseDss(rows); await writeJSON(datos, 'dss/' + stamp(p.requested) + '.json', p); info = p.rows.length + ' combinaciones'; }
         else { log('⚠ ' + folder + '/' + h.name + ': no reconozco el reporte'); proc[key] = { kind: null }; continue; }
         proc[key] = { kind, info, at: Date.now() }; nuevos++;
@@ -1598,9 +1604,9 @@ function statusChips() {
   chips.push(lastD === exp ? `<span class="chip ok">✓ Devoluciones ${lastD}</span>` : `<span class="chip warn">! Devoluciones ${lastD || '—'}</span>`);
   const fc = st.fcst && st.fcst.length ? new Date(st.fcst[st.fcst.length - 1]) : null;
   const fcOk = fc && (Date.now() - fc) / 864e5 <= 8;
-  chips.push(`<span class="chip ${fcOk ? 'ok' : 'warn'}">${fcOk ? '✓' : '!'} FCST ${fc ? fc.toLocaleDateString('es-GT') : '—'}</span>`);
+  chips.push(`<span class="chip ${fcOk ? 'ok' : 'warn'}">${fcOk ? '✓' : '!'} FCST ${fc ? fDia(fc) : '—'}</span>`);
   chips.push(`<span class="chip ${S.frWeek === exp || S.frWeek === Core.weekAdd(exp, -1, S.params.fyOverrides) ? 'ok' : 'warn'}">${S.frWeek ? '✓' : '!'} Fill Rate ${S.frWeek || '—'}</span>`);
-  chips.push(`<span class="chip ${st.dss ? 'ok' : 'warn'}">${st.dss ? '✓' : '!'} RTL ${st.dss ? new Date(st.dss).toLocaleDateString('es-GT') : '—'}</span>`);
+  chips.push(`<span class="chip ${st.dss ? 'ok' : 'warn'}">${st.dss ? '✓' : '!'} RTL ${st.dss ? fDia(st.dss) : '—'}</span>`);
   return chips.join('');
 }
 function vResumen() {
@@ -1777,7 +1783,7 @@ function vOC() {
   <div class="pager"><span class="muted">${act.length} de ${tl.length} líneas incluidas · para agregar una combinación, ábrela en Detalle</span><b>Total ${fmt(act.reduce((a, l) => a + (+l.qty || 0), 0))} u</b></div></section>
   <section class="card"><div class="pad"><h2>Seguimiento de solicitudes anteriores</h2><div class="small muted" style="margin-top:4px">Se compara con las órdenes "Manual solicitada" del Fill Rate (TDMANUAL43). Si Walmart dividió la OC en varias PO o cancel dates, se suman todas. Clic en una solicitud para ver el detalle. Se actualiza con el Fill Rate de cada martes.</div></div>
   <div class="tw"><table><thead><tr><th>Solicitud</th><th>Formato</th><th class="r">Líneas</th><th class="r">Solicitado</th><th class="r">Encontradas</th><th class="r">Divididas</th><th class="r">Pedido Walmart</th><th class="r">Recibido</th><th>Cumplimiento</th><th>Archivo</th></tr></thead>
-  <tbody>${tr.map(t => { const open = S.trackOpen === t.fecha + t.formato; return `<tr class="click" data-track="${esc(t.fecha + t.formato)}" tabindex="0"><td>${open ? '▾' : '▸'} ${esc(new Date(t.fecha).toLocaleDateString('es-GT'))}</td><td>${esc(t.formato)}</td><td class="r">${t.lines.length}</td><td class="r">${fmt(t.solicitado)}</td><td class="r">${t.encontradas} de ${t.lines.length}</td><td class="r">${t.divididas || '—'}</td><td class="r">${t.encontradas ? fmt(t.pedido) : '—'}</td><td class="r">${t.encontradas ? fmt(t.recibido) : '—'}</td><td>${t.encontradas ? `<span class="tag ${t.pct >= .95 ? 'verde' : t.pct >= .8 ? 'amarillo' : 'rojo'}">${pct(t.pct)}</span>` : '<span class="tag gray">Pendiente</span>'}</td><td class="small">${esc(t.archivo)}</td></tr>` + (open ? `<tr><td colspan="10" style="background:#1F232B;padding:0"><div class="tw"><table><thead><tr><th>Tienda</th><th>Clave</th><th>Item</th><th class="r">Solicitado</th><th>Cancel solicitado</th><th>PO Walmart · cancel date</th><th class="r">Pedido</th><th class="r">Recibido</th><th>Estado</th></tr></thead><tbody>${t.det.map(d => { const c = S.A && S.A.combos.find(x => x.s === d.s && x.item === d.i); const st = !d.pos.length ? '<span class="tag gray">Sin PO aún</span>' : d.rec >= d.qty * .95 ? '<span class="tag verde">✓ Completa</span>' : d.rec > 0 ? '<span class="tag amarillo">▲ Parcial</span>' : '<span class="tag rojo">● Sin recibir</span>'; return `<tr><td>${d.s} ${esc(c ? c.name : '')}</td><td>${esc(d.clave || '')}</td><td>${d.i}</td><td class="r">${fmt(d.qty)}</td><td>${fdate(d.cancel)}</td><td class="small">${d.pos.map(p => esc(p.po) + ' · ' + fdate(p.ca) + ' (' + fmt(p.ord) + ')').join('<br>') || '—'}</td><td class="r">${d.pos.length ? fmt(d.ord) : '—'}</td><td class="r">${d.pos.length ? fmt(d.rec) : '—'}</td><td>${st}</td></tr>`; }).join('')}</tbody></table></div></td></tr>` : ''); }).join('') || '<tr><td colspan="10" class="empty">Aún no hay solicitudes exportadas.</td></tr>'}</tbody></table></div></section>`;
+  <tbody>${tr.map(t => { const open = S.trackOpen === t.fecha + t.formato; return `<tr class="click" data-track="${esc(t.fecha + t.formato)}" tabindex="0"><td>${open ? '▾' : '▸'} ${esc(fDia(t.fecha))}</td><td>${esc(t.formato)}</td><td class="r">${t.lines.length}</td><td class="r">${fmt(t.solicitado)}</td><td class="r">${t.encontradas} de ${t.lines.length}</td><td class="r">${t.divididas || '—'}</td><td class="r">${t.encontradas ? fmt(t.pedido) : '—'}</td><td class="r">${t.encontradas ? fmt(t.recibido) : '—'}</td><td>${t.encontradas ? `<span class="tag ${t.pct >= .95 ? 'verde' : t.pct >= .8 ? 'amarillo' : 'rojo'}">${pct(t.pct)}</span>` : '<span class="tag gray">Pendiente</span>'}</td><td class="small">${esc(t.archivo)}</td></tr>` + (open ? `<tr><td colspan="10" style="background:#1F232B;padding:0"><div class="tw"><table><thead><tr><th>Tienda</th><th>Clave</th><th>Item</th><th class="r">Solicitado</th><th>Cancel solicitado</th><th>PO Walmart · cancel date</th><th class="r">Pedido</th><th class="r">Recibido</th><th>Estado</th></tr></thead><tbody>${t.det.map(d => { const c = S.A && S.A.combos.find(x => x.s === d.s && x.item === d.i); const st = !d.pos.length ? '<span class="tag gray">Sin PO aún</span>' : d.rec >= d.qty * .95 ? '<span class="tag verde">✓ Completa</span>' : d.rec > 0 ? '<span class="tag amarillo">▲ Parcial</span>' : '<span class="tag rojo">● Sin recibir</span>'; return `<tr><td>${d.s} ${esc(c ? c.name : '')}</td><td>${esc(d.clave || '')}</td><td>${d.i}</td><td class="r">${fmt(d.qty)}</td><td>${fdate(d.cancel)}</td><td class="small">${d.pos.map(p => esc(p.po) + ' · ' + fdate(p.ca) + ' (' + fmt(p.ord) + ')').join('<br>') || '—'}</td><td class="r">${d.pos.length ? fmt(d.ord) : '—'}</td><td class="r">${d.pos.length ? fmt(d.rec) : '—'}</td><td>${st}</td></tr>`; }).join('')}</tbody></table></div></td></tr>` : ''); }).join('') || '<tr><td colspan="10" class="empty">Aún no hay solicitudes exportadas.</td></tr>'}</tbody></table></div></section>`;
 }
 /* ---------- Excel con el formato de la casa (Parámetros › Formato Excel) ---------- */
 function utcDate(s) { const d = Core.parseISO(s); return d ? new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) : null; }
@@ -1856,7 +1862,7 @@ function vFcst() {
   const act = L.filter(l => l.incl);
   const up = c => Object.fromEntries(c.uplifts.map(u => [u.L, u.pct]));
   return `
-  <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? new Date(S.status.fcst[S.status.fcst.length - 1]).toLocaleDateString('es-GT') : '—'} · formato Sugerido de ajuste GT de Walmart</div><h1>Ajuste de FCST</h1></div>
+  <div class="between"><div><div class="eyebrow">FCST vigente del ${S.status.fcst && S.status.fcst.length ? fDia(S.status.fcst[S.status.fcst.length - 1]) : '—'} · formato Sugerido de ajuste GT de Walmart</div><h1>Ajuste de FCST</h1></div>
   <div class="chips"><button class="btn ghost" data-act="fcExport" title="Lista simple por semana">Lista simple</button><button class="btn" data-act="fcExportWM">Sugerido de ajuste Walmart · ${act.length} combinaciones</button></div></div>
   ${filterBar(true)}
   <section class="card pad"><div class="between" style="align-items:center"><h2>Motivos a incluir</h2><span class="chips"><button class="btn ghost" data-act="fcMotAll">Todos</button><button class="btn ghost" data-act="fcMotNone">Ninguno</button></span></div>
@@ -2138,7 +2144,7 @@ function vDevol() {
   <section class="card"><div class="between pad" style="align-items:center"><h2>Acciones · ${accL.length}</h2><span class="chips"><button class="btn ghost" data-act="dvSugerir">Marcar sugeridas (las 40 de más costo con ≥ 2× meta y ≥ 8 u)</button>${accL.length ? '<button class="btn ghost" data-act="dvAccLimpiar">Quitar todas</button>' : ''}</span></div>
   <div class="pad small muted" style="padding-top:0">«Bajar envío»: Entregas a CEDI (Sugerido envío) usa ${S.params.general.devDiasObj || 7} días objetivo en vez de los suyos para esa tienda y clave. «Ajuste FCST»: la combinación entra a Ajuste FCST con motivo devolución alta y base = venta menos lo devuelto.</div>
   <div class="tw"><table><thead><tr><th>Tienda</th><th>Canal</th><th>Clave</th><th class="r">% 4 sem</th><th class="r">Devuelto</th><th class="r">Q</th><th>Desde</th><th>Acciones</th></tr></thead><tbody>
-  ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td class="small">${canalTienda(s) || t.canal || ''}</td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? new Date(a.desde).toLocaleDateString('es-GT') : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
+  ${accL.map(([k, a]) => { const [s, c] = k.split('|'); const l = R.recs.filter(r => String(r.s) === s && r.clave === c); const o = dvSum(R, l, C.u4); const t = R.tiendas[s] || {}; return `<tr><td><a data-dvtienda="${s}">${s} ${esc(t.name || '')}</a></td><td class="small">${canalTienda(s) || t.canal || ''}</td><td>${esc(c)}</td><td class="r">${dvTag(o.pct)}</td><td class="r">${fmt(o.dev)}</td><td class="r">${dvQ(C.hayQ ? o.q : null)}</td><td class="small">${esc(a.desde ? fDia(a.desde) : '')}</td><td>${dvAccBtns(s, c)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Sin acciones. Márcalas en la ficha de una tienda o con «Marcar sugeridas».</td></tr>'}</tbody></table></div></section>`;
 }
 function vDevolLista(R) {
   const Lr = S.dv.lista, C = dvCtx(R), enQ = S.dv.modo !== 'u' && C.hayQ;
@@ -2322,7 +2328,7 @@ async function dvExcel() {
   const acc = Object.entries(dvAcc()).filter(([, a]) => a.envio || a.fcst).map(([k, a]) => { const [s, c] = k.split('|'); const o = dvSum(R, R.recs.filter(r => String(r.s) === s && r.clave === c), C.u4); return [+s, (R.tiendas[s] || {}).name || '', canalTienda(s) || (R.tiendas[s] || {}).canal || '', c, a.envio ? 'Sí' : '', a.fcst ? 'Sí' : '', o.dev, p(o.pct), q(o.q)]; });
   hoja('Acciones', ['Tienda', 'Nombre', 'Canal', 'Clave', 'Bajar envío', 'Ajuste FCST', 'Devuelto 4 sem', '% 4 sem', 'Q 4 sem'], acc, [9, 30, 11, 10, 12, 12, 14, 10, 10]).getColumn(8).numFmt = '0.0%';
   const buf = await wb.xlsx.writeBuffer();
-  const name = 'Devoluciones ' + wkTxt(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx';
+  const name = 'Devoluciones ' + wkNum(C.L).replace(/[()\/]/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx';
   if (S.dir) { try { await writeFile(S.dir, 'Devoluciones/Reportes/' + name, new Blob([buf])); toast('Guardado en Devoluciones/Reportes/' + name); } catch (e) { } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
@@ -2336,7 +2342,7 @@ function dvPrint() {
   const Q = v => 'Q' + Math.round(v).toLocaleString('es-GT');
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Devoluciones ${wkTxt(C.L)}</title><style>body{font:12px/1.4 Inter,system-ui,sans-serif;color:#111827;margin:24px}h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px}.k{display:flex;gap:10px;margin:12px 0}.k div{border:1px solid #E5E7EB;border-radius:8px;padding:8px 12px;flex:1}.k small{color:#6B7280;display:block}.k b{font-size:18px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #E5E7EB;padding:4px 6px;text-align:left}th{font-size:10px;text-transform:uppercase;color:#6B7280}.r{text-align:right}ul{margin:6px 0;padding-left:18px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media print{.no{display:none}}</style></head><body>
   <button class="no" onclick="print()">Imprimir / guardar PDF</button>
-  <h1>Devoluciones contra venta · uso interno</h1><div style="color:#6B7280">${wkTxt(C.u4[0])} a ${wkTxt(C.L)} · meta &lt; ${(m * 100).toFixed(1)}% · ${[S.dv.formato, S.dv.canal, S.dv.clave, S.dv.tiendaQ].filter(Boolean).join(' · ') || 'todas las tiendas y claves'} · ${new Date().toLocaleDateString('es-GT')}</div>
+  <h1>Devoluciones contra venta · uso interno</h1><div style="color:#6B7280">${wkTxt(C.u4[0])} a ${wkTxt(C.L)} · meta &lt; ${(m * 100).toFixed(1)}% · ${[S.dv.formato, S.dv.canal, S.dv.clave, S.dv.tiendaQ].filter(Boolean).join(' · ') || 'todas las tiendas y claves'} · ${fDia()}</div>
   <div class="k"><div><small>Devuelto</small><b>${C.hayQ ? Q(cur.q) : cur.dev + ' u'}</b><br>${cur.dev.toLocaleString('es-GT')} u</div><div><small>% de lo vendido</small><b>${cur.pct == null ? '—' : (cur.pct * 100).toFixed(1) + '%'}</b><br>${ant && ant.pct != null ? 'antes ' + (ant.pct * 100).toFixed(1) + '%' : ''}</div><div><small>Vendido</small><b>${cur.pos.toLocaleString('es-GT')}</b></div><div><small>Tiendas con devolución</small><b>${ts.length}</b></div></div>
   <h2>Lo que hay que ver</h2><ul>${ins.map(x => '<li>' + x.t.replace(/<a[^>]*>|<\/a>/g, '') + '</li>').join('')}</ul>
   <h2>Tendencia (barras ${C.hayQ ? 'Q' : 'unidades'}, línea %, rojo = meta)</h2>${svg}
@@ -2463,12 +2469,12 @@ function vCarga() {
   ${S.A ? `<div class="kpis">
    ${card('Venta semanal', st.venta && st.venta.length, st.venta && st.venta.length ? 'Semanas ' + st.venta.slice(-4).join(', ') : '—', (st.venta || []).length + ' semana(s) en historia · se necesitan 4 para el promedio completo')}
    ${card('Devoluciones', st.dev && st.dev.length, st.dev && st.dev.length ? 'Semanas ' + st.dev.slice(-4).join(', ') : '—', (st.dev || []).length + ' semana(s) guardadas')}
-   ${card('FCST', st.fcst && st.fcst.length, st.fcst && st.fcst.length ? new Date(st.fcst[st.fcst.length - 1]).toLocaleString('es-GT') : '—', (st.fcst || []).length + ' copia(s) guardadas para medir sesgo')}
-   ${card('RTL / DSS (inventario)', !!st.dss, st.dss ? new Date(st.dss).toLocaleString('es-GT') : '—', 'Se usa el más reciente')}
+   ${card('FCST', st.fcst && st.fcst.length, st.fcst && st.fcst.length ? fHora(st.fcst[st.fcst.length - 1]) : '—', (st.fcst || []).length + ' copia(s) guardadas para medir sesgo')}
+   ${card('RTL / DSS (inventario)', !!st.dss, st.dss ? fHora(st.dss) : '—', 'Se usa el más reciente')}
    ${card('Instock 35 días', !!st.instock, st.instock || '—', 'Respaldo mientras se junta la historia')}
    ${card('Fill Rate', st.fr && st.fr.length, st.fr && st.fr.length ? 'Semanas ' + st.fr.join(', ') : '—', 'Últimas 6 semanas desde la carpeta Por Combinacion')}
    ${card('Historia venta y devoluciones (DB)', st.hist && st.hist.length, st.hist && st.hist.length ? st.hist[0] + ' a ' + st.hist[st.hist.length - 1] : '—', (st.hist || []).length + ' semana(s) · <a data-act="histImportar" style="cursor:pointer;text-decoration:underline">Importar DB_AAAA.xlsx</a>')}
-   ${card('Frecuencias', !!st.freq, st.freq ? esc(st.freq.name) : '—', st.freq ? 'Modificado ' + new Date(st.freq.date).toLocaleDateString('es-GT') : '')}
+   ${card('Frecuencias', !!st.freq, st.freq ? esc(st.freq.name) : '—', st.freq ? 'Modificado ' + fDia(st.freq.date) : '')}
   </div>` : ''}
   <section class="card"><div class="pad"><h2>Bitácora de la última actualización</h2></div><pre class="log">${esc(S.log.join('\n') || 'Sin actividad.')}</pre></section>
   ${S.A ? `<div class="row">
